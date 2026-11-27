@@ -81,13 +81,14 @@
       y+=row.height;
     }ctx.restore();
   }
-  async function drawFresh(canvas,model,slide,library) {
+  // content: 배경(바탕색·배경 cue) 없이 내용 요소만 투명한 바탕에 그린다(배경 자르기 미리보기에 얹는 용도).
+  async function drawFresh(canvas,model,slide,library,{content=false}={}) {
     const warnings=await PP6Fonts.ensure(slide);
     const ctx=canvas.getContext('2d');
     ctx.clearRect(0,0,canvas.width,canvas.height);ctx.save();ctx.scale(canvas.width/model.width,canvas.height/model.height);
-    ctx.fillStyle='#101216';ctx.fillRect(0,0,model.width,model.height);
-    if(P.attr(slide,'drawingBackgroundColor')==='true'){ctx.fillStyle=P.color(P.attr(slide,'backgroundColor'),'#101216');ctx.fillRect(0,0,model.width,model.height);}
-    const bg=P.ivar(slide,'RVMediaCue','backgroundMediaCue');
+    if(!content){ctx.fillStyle='#101216';ctx.fillRect(0,0,model.width,model.height);}
+    if(!content&&P.attr(slide,'drawingBackgroundColor')==='true'){ctx.fillStyle=P.color(P.attr(slide,'backgroundColor'),'#101216');ctx.fillRect(0,0,model.width,model.height);}
+    const bg=content?null:P.ivar(slide,'RVMediaCue','backgroundMediaCue');
     // PP6 fixture stores frontmost text before the full-slide image behind it.
     const elements=[...(bg?P.mediaElements(bg):[]),...Array.from(P.ivar(slide,'array','displayElements')?.children || []).reverse()];
     for(const element of elements) {
@@ -129,7 +130,8 @@
     canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);canvas.getContext('2d').drawImage(buffer,0,0);
     if(key&&key.length<=65536)rememberPreview(key,buffer,warnings);return warnings;
   }
-  window.PP6Render={draw,media,layout,fit,clear:()=>{cache.clear();clearPreviews();}};
+  const drawContent=(canvas,model,slide)=>drawFresh(canvas,model,slide,new Map(),{content:true});
+  window.PP6Render={draw,drawContent,media,layout,fit,clear:()=>{cache.clear();clearPreviews();}};
 })();
 
 
