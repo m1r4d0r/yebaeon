@@ -1,6 +1,6 @@
 (function(){'use strict';
  // 설정·관리 창. 열 때 관리자 확인을 먼저 받는다(하루 유지). 관리자 일만 모은다:
- // 탭 질문(질문·답변) · 휴지통(문서·재생목록) · 그림(고아 이미지·그림 휴지통) · 교회 Mac(보관본) · 설정(카테고리 검색·이력, 누락 검색 자료 점검).
+ // 탭 질문(질문·답변) · 휴지통(문서·재생목록) · 그림(고아 이미지·그림 휴지통) · 교회 Mac(일괄 작업 묶음·보관본) · 설정(카테고리 검색·이력, 누락 검색 자료 점검).
  const $=id=>document.getElementById(id),C=()=>window.YebaeonCloud,P=()=>window.YebaeonPanels,M=()=>window.YebaeonLibraryManage;
  const json=(method,body)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const stem=path=>(path||'').split('/').pop().replace(/\.pro6$/i,'');
@@ -176,6 +176,17 @@
  // [정리 끝]은 목록에서만 뺀다. [모두 지우기]는 열린 것·이력 없는 문서 것·정리 끝난 것을 모두, 줄마다 [지우기]는 그것만 영구 삭제한다(R2 원본·행).
  const REASON={'both-changed':'양쪽 수정(서버 것 받음)',technical:'이력 없는 문서'};
  let withTechnical=false;
+ // ── 일괄 작업 묶음 ── 집 PC 도구가 등록한 묶음과 교회 Mac 적용(목록 버전 기준). 고치기·지우기는 PC 도구로 한다.
+ const BATCH_STATE={applied:'적용됨',partial:'일부',waiting:'대기'};
+ async function batches(s){
+  const {el,when}=P();
+  const list=(await(await C().api('/sync/batches')).json()).batches;s.count(list.length);
+  if(!list.length){s.fill([],'등록된 묶음이 없습니다.');return;}
+  const macs=b=>b.macs.length?b.macs.map(m=>el('span',{class:'batch-state batch-'+m.state,title:m.version?`목록 ${m.version}판 · 적용 ${m.applied} · 건너뜀 ${m.skipped}`:''},(b.macs.length>1?m.device+' ':'')+BATCH_STATE[m.state])):[el('span',{class:'batch-state batch-waiting'},'연결된 Mac 없음')];
+  s.fill([el('table',{class:'batch-table'},
+   el('thead',{},el('tr',{},el('th',{},'이름'),el('th',{class:'num'},'문서'),el('th',{class:'num'},'그림'),el('th',{},'만든 때'),el('th',{},'교회 Mac'))),
+   el('tbody',{},...list.map(b=>el('tr',{},el('td',{class:'batch-name',title:b.name},b.name+(b.reverts?' (되돌림)':'')),el('td',{class:'num'},b.docs.toLocaleString('ko-KR')),el('td',{class:'num'},b.images.toLocaleString('ko-KR')),el('td',{},when(b.createdAt)),el('td',{},...macs(b))))))]);
+ }
  async function revisions(s){
   const {el,when,kind}=P(),purgeAll=danger('모두 지우기',{disabled:true});
   const technical=el('input',{type:'checkbox',checked:withTechnical,onchange:()=>{withTechnical=technical.checked;reload('revisions');}});
@@ -209,6 +220,7 @@
   ['trashPlaylists',{tab:'trash',title:'재생목록 휴지통',note:'꺼내기는 휴지통 창에서 합니다. 열려 있는 순서의 변경을 먼저 저장해야 하기 때문입니다.',load:trashPlaylists}],
   ['orphans',{tab:'images',title:'고아 이미지',note:'슬라이드에서 가져온 그림(ImportedImages·YebaeOn) 중 어느 문서(사용 중·보관·휴지통)도 쓰지 않는 것입니다. 휴지통에 넣으면 교회 Mac이 다음 [적용] 때 macOS 휴지통으로 옮깁니다. 미디어 서랍(Images)은 PP6에서 직접 쓰므로 처음 정리할 때만 켜서 함께 고릅니다.',load:orphans}],
   ['imageTrash',{tab:'images',title:'그림 휴지통',note:'고아 이미지에서 휴지통에 넣은 그림입니다. 교회 Mac은 다음 [적용] 때 그 파일을 macOS 휴지통으로 옮깁니다(비운 뒤에도). 비우면 서버 경로표에서 지우고, 그 그림을 쓰는 곳이 하나도 없으면 서버 원본도 지웁니다. 되살릴 수 없습니다.',load:imageTrash}],
+  ['batches',{tab:'mac',title:'일괄 작업 묶음',load:batches}],
   ['revisions',{tab:'mac',title:'교회 Mac 보관본',note:'양쪽에서 고쳐 서버 것을 받을 때 남긴 Mac 쪽 내용입니다. 확인했으면 [정리 끝]으로 목록에서 빼고, 필요 없으면 줄마다 [지우기]나 [모두 지우기]로 서버에서 없앱니다.',load:revisions}],
   ['categories',{tab:'settings',title:'카테고리',note:'검색·이력 설정을 바꾸면 그 카테고리 문서는 다음 저장부터 새 설정을 따릅니다.',load:categories}],
   ['maintenance',{tab:'settings',title:'검색 자료',note:'새로 올리거나 저장한 문서는 검색 자료도 함께 갱신됩니다. 예전 자료의 본문·사용일이 검색에서 빠졌을 때만 실행하세요.',load:maintenance,noList:true}]

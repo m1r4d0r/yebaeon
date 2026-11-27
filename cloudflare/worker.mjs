@@ -1,5 +1,6 @@
 import { deviceSession, sync2Route } from './sync2.mjs';
 import { remoteSupportRoute } from './remote-support.mjs';
+import { batchesRoute } from './sync-batches.mjs';
 import { appUpdateRoute } from './app-update.mjs';
 import { adminRoute, emptyTrashRoute, requireAdmin } from './admin.mjs';
 import { orphansRoute } from './orphans.mjs';
@@ -47,8 +48,9 @@ export default {
       const userTemplates = /^\/api\/templates(?:\/([0-9a-f-]{36}))?$/.exec(pathname);
       const appUpdate = /^\/api\/sync\/app(\/download)?$/.exec(pathname);
       const remote = /^\/api\/sync\/devices\/([0-9a-f]{32})\/(status|support|commands|review)(?:\/([^/]+))?$/.exec(pathname);
+      const batches = /^\/api\/sync\/batches(?:\/([0-9a-f-]{36}|targets)(?:\/(append))?)?$/.exec(pathname);
       const sync2 = /^\/api\/sync\/(devices|changes|manifest|usage|revisions|ledger)(?:\/([0-9a-f-]{32,36}|purge)(?:\/(applied|content|resolve))?)?$/.exec(pathname);
-      if (pathname !== '/api/session' && pathname !== '/api/status' && pathname !== '/api/activity' && pathname !== '/api/playlist-bootstrap' && pathname !== '/api/search-index' && pathname !== '/api/sync-observations' && pathname !== '/api/inventory' && !resource && !route && !playlist && !media && !mediaReferences && !mediaPaths && !admin && !categories && !editing && !userTemplates && pathname !== '/api/favorites' && !songbook && !dropbox && !sync2 && !remote && !appUpdate && !questions && pathname !== '/api/discord/interactions') throw new HttpError(404, 'not_found', '없는 요청입니다.');
+      if (pathname !== '/api/session' && pathname !== '/api/status' && pathname !== '/api/activity' && pathname !== '/api/playlist-bootstrap' && pathname !== '/api/search-index' && pathname !== '/api/sync-observations' && pathname !== '/api/inventory' && !resource && !route && !playlist && !media && !mediaReferences && !mediaPaths && !admin && !categories && !editing && !userTemplates && pathname !== '/api/favorites' && !songbook && !dropbox && !sync2 && !batches && !remote && !appUpdate && !questions && pathname !== '/api/discord/interactions') throw new HttpError(404, 'not_found', '없는 요청입니다.');
       // Discord가 보내는 상호작용은 세션이 아니라 Discord 서명으로 확인한다.
       if (pathname === '/api/discord/interactions') { await ensureSchema(env.DB); return await discordInteractionsRoute(request, env); }
       if (!configured(env)) {
@@ -70,6 +72,7 @@ export default {
       const user = await deviceSession(request, env) || await requireSession(request, env);
       if (appUpdate) return await appUpdateRoute(request, env, !!appUpdate[1]);
       if (remote) return await remoteSupportRoute(request, env, user, remote[1], remote[2], remote[3]);
+      if (batches) return await batchesRoute(request, env, user, batches[1], batches[2]);
       if (sync2) return await sync2Route(request, env, user, sync2[1], sync2[2], sync2[3]);
       if (admin) return admin[1] === '/orphans' ? await orphansRoute(request, env, user) : admin[1] ? await emptyTrashRoute(request, env, user) : await adminRoute(request, env, user);
       if (categories) return await categoriesRoute(request, env, user, categories[1]);

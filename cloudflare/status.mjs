@@ -66,7 +66,7 @@ const day = at => new Date(Date.parse(at || 0) + 9 * 3600e3).toISOString().slice
 function studioWork(rows) {
   const people = new Map();
   for (const r of rows) {
-    if (r.action === 'purged') continue;
+    if (r.action === 'purged' || r.kind === 'batch') continue;
     let p = people.get(r.author);
     if (!p) people.set(r.author, p = { author: r.author, at: r.at, docs: [], nodes: [], images: 0 });
     if (day(r.at) !== day(p.at)) continue;

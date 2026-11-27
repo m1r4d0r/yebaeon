@@ -2,6 +2,7 @@ import { HttpError, bytes, headers, json, method, sameOrigin, sha256 } from './h
 import { documentAttributes } from './document-usage.mjs';
 import { ledgerRoute } from './ledger.mjs';
 import { resolveRevisionRoute, purgeRevisionsRoute, deleteRevisionRoute } from './admin.mjs';
+import { mergeBatchReports } from './sync-batches.mjs';
 
 // Sync 2 · 서버 2단계 (재설계안 7.1).
 // - 변경 일지(sync_log): 문서·예배 쓰기와 같은 batch 안에서 write_id 조건으로 한 줄씩 쌓는다. CAS가 실패한 저장은 남지 않는다.
@@ -111,7 +112,7 @@ async function devicesRoute(request, env, user, id, sub) {
 // 옛 빌드(받은 내용 보고가 없음): 커서가 앞으로 간 만큼 다른 사람·장치가 서버에 쓴 것을 받은 것으로 보고 Sync 기록 한 줄을 만든다.
 // 장치 자신이 쓴 줄(device_id)은 세지 않는다. 종류별 수는 COUNT로, 이름은 문서·예배 앞 8개만.
 async function appliedEvent(db, id, device, seq, now) {
-  const range = 'seq>? AND seq<=? AND (device_id IS NULL OR device_id<>?)', args = [device.applied_seq, seq, id];
+  const range = "seq>? AND seq<=? AND (device_id IS NULL OR device_id<>?) AND kind<>'batch'", args = [device.applied_seq, seq, id];
   const counted = (await db.prepare(`SELECT kind,COUNT(*) AS n FROM yebaeon_sync_log WHERE ${range} GROUP BY kind`).bind(...args).all()).results;
   if (!counted.length) return null;
   const counts = { documents: 0, nodes: 0, images: 0 };
@@ -130,15 +131,17 @@ function receivedSummary(r) {
   return JSON.stringify(summary);
 }
 // 장치가 "어디까지 적용했나 + 보류 목록"을 한 줄로 보고한다. Studio는 이것과 일지 번호로 적용 상태를 계산한다.
+// batches(선택): 받은 일괄 작업 묶음마다 목록 버전·적용 수·건너뜀 수. 같은 장치 줄 UPDATE에 실어 쓰기 행이 늘지 않는다.
 async function appliedRoute(request, env, user, id) {
   method(request, ['POST']); sameOrigin(request);
   if (user.device !== id) throw new HttpError(403, 'device_forbidden', '이 장치의 열쇠로만 보고할 수 있습니다.');
   const body = await jsonBody(request, 32 * 1024), seq = body?.seq, pending = body?.pending ?? [];
   if (!Number.isSafeInteger(seq) || seq < 0 || !Array.isArray(pending) || pending.length > 200 || pending.some(p => typeof p?.kind !== 'string' || p.kind.length > 20 || typeof p?.entity !== 'string' || p.entity.length > 200 || (p.reason !== undefined && (typeof p.reason !== 'string' || p.reason.length > 200)))) throw new HttpError(400, 'invalid_report', '적용 보고를 확인해 주세요.');
   const now = new Date().toISOString(), db = env.DB;
+  const device = await db.prepare('SELECT name,applied_seq,batch_reports FROM yebaeon_sync_devices WHERE id=?').bind(id).first();
+  const reports = mergeBatchReports(device?.batch_reports, body.batches, now);
   // 커서는 뒤로 가지 않는다(늦게 도착한 옛 보고가 덮지 않게).
-  const update = db.prepare('UPDATE yebaeon_sync_devices SET applied_seq=MAX(applied_seq,?),applied_at=?,pending=? WHERE id=?').bind(seq, now, JSON.stringify(pending.map(({ kind, entity, reason }) => ({ kind, entity, ...(reason ? { reason } : {}) }))), id);
-  const device = await db.prepare('SELECT name,applied_seq FROM yebaeon_sync_devices WHERE id=?').bind(id).first();
+  const update = db.prepare(`UPDATE yebaeon_sync_devices SET applied_seq=MAX(applied_seq,?),applied_at=?,pending=?${reports === null ? '' : ',batch_reports=?'} WHERE id=?`).bind(seq, now, JSON.stringify(pending.map(({ kind, entity, reason }) => ({ kind, entity, ...(reason ? { reason } : {}) }))), ...(reports === null ? [] : [reports]), id);
   // received가 있으면 그 보고로 '받기' 줄을 만든다. receivedReports(새 빌드)면 받은 게 없을 때 줄을 만들지 않는다. 둘 다 없으면 옛 빌드: 커서 기준.
   const received = body.received && typeof body.received === 'object' && !Array.isArray(body.received) ? body.received : null;
   const event = received ? db.prepare('INSERT INTO yebaeon_sync_events(device_id,kind,summary,at) VALUES (?,?,?,?)').bind(id, 'received', receivedSummary(received), now)
