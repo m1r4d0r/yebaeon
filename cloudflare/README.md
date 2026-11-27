@@ -71,6 +71,11 @@ R2에는 받은 원본 bytes를 버전별로 보존하고, D1에는 상대경로
 | `PUT /api/documents/:id` | raw XML + `If-Match: "기준버전번호"` → 새 버전 |
 | `GET/HEAD /api/documents/:id/content?version=N` | 원본 bytes, `X-Yebaeon-Version`, `X-Yebaeon-SHA256`; 버전 생략 시 현재본 |
 | `GET /api/documents/:id/versions?before=N` | 버전 내림차순 최대 50개, `next` 커서 |
+| `POST /api/sync/batches` | 관리자. 일괄 작업 묶음 만들기 `{name, overwriteCollisions?, reverts?, docs:[{id,version}], images:[{path,sha256}]}` → 201 `{batch, accepted, rejected}`. 한 요청 문서 200·그림 1,000개 ([sync.md 14](../docs/design/sync.md#14-일괄-작업-묶음-2026-11-27)) |
+| `POST /api/sync/batches/:id/append` | 관리자. `If-Match: "목록 버전"` → 덧붙이기(없으면 428, 다르면 409) |
+| `GET /api/sync/batches/:id` | 장치 열쇠 또는 관리자. R2 목록 파일, `ETag: "목록 버전"`, 같으면 304 |
+| `GET /api/sync/batches` | 관리자. 최근 묶음 50개와 장치별 적용 상태 |
+| `GET /api/sync/batches/targets?category=` | 관리자. 카테고리의 사용 중 문서 id·경로·버전·sha(PC 도구 확인 단계) |
 | `GET /api/songbook` | 영광임하소서 목록 `{version,songs,lyricsOnly,groups,documents}`(연결·짝 문서 정보 포함). `ETag: "버전"`, `If-None-Match`가 같으면 304 |
 | `PUT /api/songbook` | 관리자. JSON `{songs}` + `If-Match: "버전"` → 전체 교체. `?dryRun=1`은 검사만(`errors`, `documents`) |
 | `PATCH /api/songbook` | 관리자. JSON `{number, song}` + `If-Match` → 곡 하나 추가·수정(`song`)·삭제(`song:null`) |

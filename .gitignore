@@ -45,3 +45,7 @@ Thumbs.db
 
 # 브라우저 검사 출력
 /artifacts/
+
+# 일괄 도구 비밀값과 작업 결과
+/tools/bulk/설정.json
+/tools/bulk/작업/

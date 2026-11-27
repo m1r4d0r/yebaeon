@@ -27,6 +27,7 @@
 - Worker: Studio 정적 자산과 API를 한 Worker가 제공한다. 사람은 공용 비밀번호와 작업자 이름으로 입장해 세션 쿠키(Secure·HttpOnly·SameSite=Strict)를 받고, 상주 Sync는 장치 열쇠(`Authorization: Bearer ybd_…`)를 쓴다. 변경 요청은 `Origin`이 사이트와 같아야 한다. 저장 규칙은 [server-storage.md](server-storage.md)다.
 - Sync 2: 서버 내용을 받아 PP6가 열 파일을 쓰고 Mac에서 고친 것을 올린다. 교회 Mac에 Node.js·Python·Wrangler를 요구하지 않으며 Apple Command Line Tools의 `clang`으로 빌드한다. 규칙은 [sync.md](sync.md)다.
 - 집 PC 업로더: 초기 구축 때 한 번 쓰는 단독 Node 스크립트다(`bulk-upload.mjs` 문서, `bulk-media.mjs` 이미지). 서버 API만 쓰며 Sync 앱과 분리돼 있다.
+- 집 PC 일괄 도구(`tools/bulk/`): 문서 여러 개를 변환 모듈 하나로 고쳐 버전 조건으로 올리고 일괄 작업 묶음으로 등록한다. 교회 Mac은 묶음을 한 번에 받는다([sync.md 14](sync.md#14-일괄-작업-묶음-2026-11-27)).
 - GitHub `main`에서 앱·서버·검사 코드가 바뀌면 Actions가 검사 후 기존 Worker `yebaeon`에 배포한다. 문서만 바꾸면 배포하지 않는다.
 
 ## 코드 위치
@@ -38,6 +39,7 @@
 | 루트 | `wrangler.jsonc`(진입점 `cloudflare/worker.mjs`, 정적 자산 `dist/`, `DB`·`FILES` 바인딩), `package.json`, `.node-version`(Node 24). `.github/workflows/`에 배포(`deploy.yml`), Studio 브라우저 검사(`studio.yml`), Mac Sync 2 검사(`sync2.yml`)가 있다 |
 | `mac-sync2/` | 예배온 Sync 2. 영수증(SQLite) `YB2Receipt`, 서버·장치 열쇠·현황·원격 지원 요청 `YB2Server`, 비교·적용·올리기 `YB2Engine`, 창과 메뉴 막대 상주·원격 지원 실행 `YB2App`, 통합 검사 `YB2Test`·`test-server2.mjs`. `build.command`로 빌드하고 `test.command`로 검사한다. [mac-sync2/README.md](../../mac-sync2/README.md) |
 | `scripts/` | `build.mjs`가 배포용 `dist/`를 만든다. 선별한 앱 파일과 교회 리소스만 복사하고 예상하지 못한 파일이 있으면 중단한다. `build-ppt.mjs`·`hwp-vendor.mjs`는 PPT·HWP 가져오기 번들, `connect-dropbox.mjs`는 계정 소유자가 직접 실행하는 Dropbox 연결이다 |
+| `tools/bulk/` | 집 PC 일괄 도구 `bulk.mjs`(확인·올리기·되돌리기, 의존성 없음), 시험용 변환 모듈 `examples/`, 설정 예시. 사용법은 그 폴더 `README.md` |
 | `tests/` | `*.test.mjs`는 Node 테스트로 실제 Worker·D1·R2 모사(Miniflare) 위에서 돈다(`npm test`). `tests/browser/*.cjs`는 합성 자료로 Chromium UI 흐름을 검사한다 |
 | `church-resources/` | 선별한 교회 자료. 폰트 원본·WOFF2, 템플릿(`templates.json.gz`), 개역개정(`bible.json.gz`), 이미지, 빌드 대상을 지정하는 `catalog.json`. Worker가 `/resources/*`를 세션 확인 후 `private, no-store`로 제공한다. 공개 저장소 노출은 [BACKLOG](../BACKLOG.md)의 결정 대상이다 |
 
