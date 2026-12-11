@@ -42,9 +42,16 @@ const {chromium}=require('playwright');const {createServer}=require('node:http')
    const short=await YebaeonBulletinDocuments.sermon(input,'short',{...data,title:'짧은 제목',groups:[]},{});
    const manual=await YebaeonBulletinDocuments.sermon(input,'manual',{...data,title:'가나다라마\n바사아자차 카타파하가 나다라마바사',groups:[]},{});
    const getTitle=x=>PP6.parseRTF(PP6.textNode(PP6.textElements(PP6.slides(PP6.parse(x.xml,'t'))[1])[0]).textContent).text;
-   return {title,short:getTitle(short),point:parsed.text,underlined:parsed.runs.filter(r=>r.style.underline).map(r=>r.text).join(''),manual:getTitle(manual)};
+   const isWho=s=>PP6.textElements(s).some(b=>PP6.parseRTF(PP6.textNode(b).textContent).text.startsWith('Who?'));
+   const bare=PP6.parse(input,'bare'),format=PP6.slides(bare).find(isWho),formatXML=new XMLSerializer().serializeToString(format);format.remove();const noPoint=PP6.serialize(bare);
+   const pointsOf=x=>PP6.slides(PP6.parse(x.xml,'p')).filter(isWho).map(s=>({bg:!!PP6.ivar(s,'RVMediaCue','backgroundMediaCue'),text:PP6.textElements(s).map(b=>PP6.parseRTF(PP6.textNode(b).textContent).text).join('|')}));
+   const fromTemplate=await YebaeonBulletinDocuments.sermon(noPoint,'tpl',data,{pointTemplates:async()=>[{xml:formatXML,width:bare.width,height:bare.height,label:'대지'}]});
+   const fromVerse=await YebaeonBulletinDocuments.sermon(noPoint,'verse',data,{pointTemplates:async()=>[]});
+   return {title,short:getTitle(short),point:parsed.text,underlined:parsed.runs.filter(r=>r.style.underline).map(r=>r.text).join(''),manual:getTitle(manual),templateNotes:fromTemplate.notes.join('|'),templatePoints:pointsOf(fromTemplate).length,verseNotes:fromVerse.notes.join('|'),versePoint:pointsOf(fromVerse)[0]?.text||''};
   },made.sermon);
   assert.equal(balanced.title,'시리즈\n가나다라마 바사아자차\n카타파하가 나다라마바사\n(창세기 1:1)','long titles split near the middle word boundary');
+  assert.match(balanced.templateNotes,/‘대지’ 템플릿 서식/);assert.equal(balanced.templatePoints,1,'a document without a point slide uses the 대지 template');
+  assert.match(balanced.verseNotes,/말씀 서식으로 대지를 만들었습니다/);assert.match(balanced.versePoint,/^Who\? 짧은 질문\n/,'without a template the point is built on the verse format: '+balanced.versePoint);
   assert.equal(balanced.point,'Who? 짧은 질문\n가나다라마 바사아자차\n카타파하가 나다라마바사','long points use the same balanced split');assert.equal(balanced.underlined,'바사아자차','answer underline survives the inserted break');
   assert.equal(balanced.short,'시리즈\n짧은 제목\n(창세기 1:1)','short title stays on one line');
   assert.equal(balanced.manual,'시리즈\n가나다라마\n바사아자차 카타파하가 나다라마바사\n(창세기 1:1)','manual line breaks take priority');
