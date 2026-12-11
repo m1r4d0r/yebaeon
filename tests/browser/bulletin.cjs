@@ -43,7 +43,7 @@ const {chromium}=require('playwright');const {createServer}=require('node:http')
    const manual=await YebaeonBulletinDocuments.sermon(input,'manual',{...data,title:'가나다라마\n바사아자차 카타파하가 나다라마바사',groups:[]},{});
    const getTitle=x=>PP6.parseRTF(PP6.textNode(PP6.textElements(PP6.slides(PP6.parse(x.xml,'t'))[1])[0]).textContent).text;
    const isWho=s=>PP6.textElements(s).some(b=>PP6.parseRTF(PP6.textNode(b).textContent).text.startsWith('Who?'));
-   const bare=PP6.parse(input,'bare'),format=PP6.slides(bare).find(isWho),formatXML=new XMLSerializer().serializeToString(format);format.remove();const noPoint=PP6.serialize(bare);
+   const bare=PP6.parse(input,'bare'),format=PP6.slides(bare).find(s=>PP6.textElements(s).some(b=>/^(What|How|Why|Who|When|Where)\?/.test(PP6.parseRTF(PP6.textNode(b).textContent).text))),formatXML=new XMLSerializer().serializeToString(format);format.remove();const noPoint=PP6.serialize(bare);
    const pointsOf=x=>PP6.slides(PP6.parse(x.xml,'p')).filter(isWho).map(s=>({bg:!!PP6.ivar(s,'RVMediaCue','backgroundMediaCue'),text:PP6.textElements(s).map(b=>PP6.parseRTF(PP6.textNode(b).textContent).text).join('|')}));
    const fromTemplate=await YebaeonBulletinDocuments.sermon(noPoint,'tpl',data,{pointTemplates:async()=>[{xml:formatXML,width:bare.width,height:bare.height,label:'대지'}]});
    const fromVerse=await YebaeonBulletinDocuments.sermon(noPoint,'verse',data,{pointTemplates:async()=>[]});
