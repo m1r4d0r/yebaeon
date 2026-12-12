@@ -75,6 +75,11 @@ const none=PL.songPlan(youth,2,{songs:[{choice:null}],after:{choice:null}});asse
  const swap=PL.songPlan(youth,2,{sermon:{id:'y',name:'청년부 말씀'}});assert.equal(swap.rows[5].name,'청년부 말씀');assert.equal(swap.rows[6].name,'주일예배말씀 목사님 ppt');
  const back=PL.songPlan(['사도신경','3부 기도','청년부 말씀','x','엔딩'],2,{sermon:{id:'m',name:'주일예배말씀'}});assert.equal(back.rows[2].name,'주일예배말씀','a shared sermon returns to 주일예배말씀');
  assert.equal(PL.songPlan(youth,2,{sermon:{id:'m',name:'주일예배말씀'}}).changed,false);
+ // 이미 든 곡: 찬양 영역의 같은 자리·같은 이름이면 그대로 두고, 설교 후·헌금 찬양은 같은 이름이면 바꾸지 않는다.
+ const now=PL.current(noPpt,0);assert.deepEqual(plain(now),{songs:[2],after:6,offering:7});assert.deepEqual(plain(PL.current(youth,2)),{songs:[2,3],after:7,offering:-1});
+ const same=PL.songPlan(noPpt,0,{songs:[{choice:{id:'k',name:'292 곡',at:2}}],after:{choice:{id:'a',name:'나는 믿네'}},offering:{choice:{id:'b',name:'세상 흔들리고'}}});assert.equal(same.changed,false,'songs already in place change nothing');
+ const mixed=PL.songPlan(youth,2,{songs:[{choice:{id:'k',name:'나의 곡',at:2}},{choice:{id:'n',name:'새 곡'}}]});assert.deepEqual(plain(mixed.rows.slice(1,5).map(x=>[x.name,x.action])),[['사도신경(구)','keep'],['나의 곡','keep'],['새 곡','insert'],['3부 기도','keep']]);assert.deepEqual(plain(mixed.removed.map(x=>x.name)),['말씀 앞에서']);
+ const stale=PL.songPlan(youth,2,{songs:[{choice:{id:'k',name:'나의 곡',at:3}}]});assert.equal(stale.rows[2].action,'insert','a stale place is inserted again');
 });
 test('target playlists and sermon documents follow the service rules',()=>{
  const names=['1부 예배(품성)','1부 예배(클래식)','2부 예배','청년예배','수요예배'];
