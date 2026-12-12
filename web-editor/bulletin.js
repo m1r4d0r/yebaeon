@@ -11,7 +11,7 @@
 `;
  document.body.append(dialog);const start=YebaeonDropboxPicker.start($('bulletinStart'),{accept:/\.hwp$/i,inputAccept:'.hwp',max:16*1024*1024,kind:'주보(HWP)',initial:'HANWOORI/06주보/주일주보',onFile:file=>run(()=>loadFile(file))});start.input.id='bulletinFile';const button=document.createElement('button');button.id='bulletinOpen';button.className='studio-tool';button.title='주보로 준비';button.setAttribute('aria-label','주보로 준비');button.innerHTML='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 12h7M9 16h7"/></svg><span>주보로 준비</span>';if($('studioGlobalTools'))$('studioGlobalTools').append(button);else $('serverStatus').before(button);
  let work=null,busy=false,seq=0;
- const ui={active:null,fresh:false,sheet:false,all:false,openLine:null};
+ const ui={active:null,fresh:false,sheet:false,all:false,openLine:null,placedOpen:false};
  const recoveryKey='yebaeon.bulletin.work',plans=new Map();
  const historyFields=['date','summary','slots','songs','after','offer','prayer','main','extra','weekday','targets'];
  let editHistory={past:[],future:[],current:null,group:null},restoring=false;
@@ -35,7 +35,7 @@
  const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;};
  const dateLabel=el('label','file-start-date'),dateInput=el('input');dateInput.type='text';dateInput.placeholder='YYYY. MM. DD.';dateInput.id='bulletinDate';dateInput.setAttribute('aria-label','주보 날짜');dateLabel.append(dateInput);start.info.append(dateLabel);dateLabel.hidden=true;
  dateInput.oninput=()=>dateInput.setCustomValidity('');
- dateInput.onchange=()=>{if(!work)return;const parts=dateInput.value.trim().match(/^(\d{4})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})\.?$/),value=parts?`${parts[1]}-${parts[2].padStart(2,'0')}-${parts[3].padStart(2,'0')}`:'';if(!value||Number.isNaN(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value){dateInput.setCustomValidity('날짜를 2026. 10. 11. 형식으로 입력하세요.');dateInput.reportValidity();return;}dateInput.setCustomValidity('');work.date=value;pickTargets();save();render();};
+ dateInput.onchange=()=>{if(!work)return;const parts=dateInput.value.trim().match(/^(\d{4})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{1,2})\.?$/),value=parts?`${parts[1]}-${parts[2].padStart(2,'0')}-${parts[3].padStart(2,'0')}`:'';if(!value||Number.isNaN(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value){dateInput.setCustomValidity('날짜를 2026. 10. 11. 형식으로 입력하세요.');dateInput.reportValidity();return;}dateInput.setCustomValidity('');work.date=value;pickTargets();save();render();findPlaced();};
  const mobile=()=>matchMedia('(max-width:600px)').matches;
  const message=s=>$('bulletinMessage').textContent=s;
  const get=id=>work.slots[id];
@@ -80,6 +80,17 @@
  function playlists(){return L.libraries().flatMap(l=>l.playlists.map(p=>({key:l.id+'/'+p.id,library:l.id,node:p.id,name:String(p.name).normalize('NFC')})));}
  function pickTargets(){const all=playlists(),names=all.map(p=>p.name);work.targets=[0,1,2].map(i=>all.find(p=>p.name===PL.playlistFor(i,work.date,names))?.key||'');}
  const target=i=>playlists().find(p=>p.key===work.targets[i]);
+ // 재생목록에 이미 든 곡은 그 문서를 고른 것으로 둔다. 예배 전 찬양은 찬양 영역의 같은 순번, 설교 후·헌금 찬양은 말씀 뒤 자리와 맞춘다.
+ // 주보 글과 문서 이름이 같거나, 이 브라우저에서 그 글로 지난번에 고른 문서면 같은 곡이다. 이미 고른 곡이 그 자리 문서와 같아도 표시만 붙인다.
+ let placing=0;
+ async function findPlaced(){if(!work)return;const gen=++placing,w=work;let hit=false;
+  for(let i=0;i<3;i++){const key=w.targets[i];if(!key)continue;let p;try{p=await plan(key);}catch{continue;}if(gen!==placing||work!==w)return;
+   const list=names(p),now=PL.current(list,i);
+   const match=(id,at)=>{const s=id&&w.slots[id],x=at>=0&&p.items[at];if(!s||s.locked||s.skip||!x||!docId(x))return;const doc={...(x.document||{}),id:docId(x),name:list[at],at,placed:true};
+    if(s.choice){if(s.choice.id===doc.id&&(!s.choice.placed||s.choice.at!==at)){s.choice=doc;hit=true;}return;}
+    const k=songKey(s.value);if(!BP.songQuery(s.value)||!(songKey(doc.name)===k||aliases[k]?.id===doc.id))return;s.choice=doc;hit=true;};
+   w.songs[i].forEach((id,k)=>match(id,now.songs[k]??-1));match(w.after[i],now.after);match(w.offer[i],now.offering);}
+  if(hit){editHistory.current=editSnapshot();save();render();}}
  async function plan(key,fresh=false){if(!key)return null;const [library,node]=key.split('/');if(fresh||!plans.has(key))plans.set(key,C.api(`/playlists/${library}/plan?`+new URLSearchParams({node,includeIndexed:'1'})).then(r=>r.json()).catch(e=>{plans.delete(key);throw e;}));return plans.get(key);}
  const names=p=>p.items.map(x=>base(x.name||x.document?.name).split('/').pop());
  async function findDoc(name){const data=await YebaeonSearch.query(name);return data.documents.filter(d=>d.available!==false&&base(d.name)===name);}
@@ -140,7 +151,7 @@
   const meta=el('div','meta');if(!s.locked)meta.append(el('span',null,s.src.length?'주보에서 가져옴':'주보 힌트 없음'));if(s.note)meta.append(el('span',null,s.note));
   if(s.kind==='prayer'&&s.value){const n=BP.splitName(s.value);meta.append(n?el('span','ok',`이름 ${n.name} · 직함 ${n.title}`):el('span','bad','이름과 직함을 나누지 못했습니다'));}
   if(s.kind==='ref'&&s.value){const r=BP.reference(s.value);meta.append(r.error?el('span','bad',r.error):el('span','ok',r.labels.join(' + ')+` · ${r.count}절`));}
-  if(s.kind==='song'&&!s.locked&&s.value)meta.append(el('span',s.choice?'ok':'',s.choice?'고름: '+s.choice.name:'후보를 고르세요'));
+  if(s.kind==='song'&&!s.locked&&s.value)meta.append(el('span',s.choice?'ok':'',s.choice?(s.choice.placed?'이미 들어 있음: ':'고름: ')+s.choice.name:'후보를 고르세요'));
   row.append(lab,inp,acts,meta);if(extra)extra(row);
   if(song&&!s.skip&&ui.active===id)row.append(candidates(s,inp));
   row.addEventListener('click',e=>{if(e.target.closest('.acts,.bulletin-cands'))return;activate(id);});inp.addEventListener('focus',()=>activate(id));return row;}
@@ -156,12 +167,16 @@
  function group(t,sub){const g=el('div','bulletin-group'),h=el('div','gh');h.append(el('h4',null,t));if(sub)h.append(el('small',null,sub));g.append(h);return g;}
  const v=id=>{const s=get(id);return s.skip?'':s.value.trim();};
  function stepSong(root){const tabs=el('div','bulletin-svc');SVC.forEach((n,i)=>{const b=el('button',null,n);b.setAttribute('aria-selected',String(i===work.svc));b.onclick=()=>{work.svc=i;ui.active=null;save();render();};tabs.append(b);});root.append(tabs);
-  const i=work.svc,sel=el('select');sel.setAttribute('aria-label',SVC[i]+' 재생목록');sel.add(new Option('재생목록을 고르세요',''));for(const p of playlists())sel.add(new Option(p.name,p.key));sel.value=work.targets[i];sel.onchange=()=>{work.targets[i]=sel.value;save();render();};
+  const i=work.svc,sel=el('select');sel.setAttribute('aria-label',SVC[i]+' 재생목록');sel.add(new Option('재생목록을 고르세요',''));for(const p of playlists())sel.add(new Option(p.name,p.key));sel.value=work.targets[i];sel.onchange=()=>{work.targets[i]=sel.value;save();render();findPlaced();};
   const tl=el('label','bulletin-target');tl.append('적용할 재생목록',sel);root.append(tl);
-  const g1=group('예배 전 찬양','사도신경 다음 ~ 기도 앞');work.songs[i].forEach((id,k)=>g1.append(slotRow(id,row=>{if(work.songs[i].length>1){const x=el('button','x','삭제');x.onclick=e=>{e.stopPropagation();delete work.slots[id];work.songs[i].splice(k,1);work.songs[i].forEach((sid,j)=>get(sid).label='찬양 '+(j+1));ui.active=null;save();render();};row.querySelector('.acts').append(x);}})));
+  const g1=group('예배 전 찬양','사도신경 다음 ~ 기도 앞'),fold1=folded(g1,work.songs[i]);work.songs[i].forEach((id,k)=>{if(fold1.has(id))return;g1.append(slotRow(id,row=>{if(work.songs[i].length>1){const x=el('button','x','삭제');x.onclick=e=>{e.stopPropagation();delete work.slots[id];work.songs[i].splice(k,1);work.songs[i].forEach((sid,j)=>get(sid).label='찬양 '+(j+1));ui.active=null;save();render();};row.querySelector('.acts').append(x);}}));});
   const add=el('button','bulletin-add','+ 찬양 추가');add.onclick=()=>{const id=slot({step:'song',svc:i,kind:'song',label:'찬양 '+(work.songs[i].length+1)});work.songs[i].push(id);save();activate(id);};g1.append(add);
-  const g2=group('설교 후 · 헌금 찬양','말씀(목사님 ppt가 있으면 그 다음) 바로 뒤');g2.append(slotRow(work.after[i]),slotRow(work.offer[i]));root.append(g1,g2);
+  const g2=group('설교 후 · 헌금 찬양','말씀(목사님 ppt가 있으면 그 다음) 바로 뒤'),fold2=folded(g2,[work.after[i],work.offer[i]]);for(const id of [work.after[i],work.offer[i]])if(!fold2.has(id))g2.append(slotRow(id));root.append(g1,g2);
  }
+ // 재생목록에 이미 든 곡은 한 줄로 접는다. 고르는 중인 칸은 접지 않는다.
+ function folded(g,ids){const done=ids.filter(id=>{const s=get(id);return s.choice?.placed&&!s.skip&&!s.locked&&ui.active!==id;});if(!done.length)return new Set();
+  const line=el('div','bulletin-placed'),list=done.map(id=>get(id).choice.name).join(' · '),b=el('button',null,ui.placedOpen?'접기':'펼치기');b.onclick=()=>{ui.placedOpen=!ui.placedOpen;render();};
+  line.append(el('span',null,`이미 들어 있음 ${done.length}곡`),el('small',null,list),b);g.append(line);return ui.placedOpen?new Set():new Set(done);}
  function stepPrayer(root){const g=group('대표기도','기도 문서를 직접 고침 · 이름과 직함만');work.prayer.forEach(id=>g.append(slotRow(id)));root.append(g);}
  function stepSermon(root){const M=work.main,g0=group(M.doc,M.services.map(i=>SVC[i]).join('·')+' · 직접 고침');g0.append(slotRow(M.series),slotRow(M.title),slotRow(M.ref));root.append(g0);
   if(!M.groups.length){const g=group('대지','1쪽에 대지가 없습니다');g.append(el('p','bulletin-note','대지가 없으면 제목과 본문 슬라이드만 만듭니다.'));const add=el('button','bulletin-add','+ 대지 묶음');add.onclick=()=>{M.groups.push({what:slot({step:'sermon',label:'대지 질문'}),points:[{tpl:slot({step:'sermon',kind:'template',label:'대지 문장'}),blanks:[],quotes:[]}]});save();render();};g.append(add);root.append(g);}
@@ -214,7 +229,7 @@
  function within(promise,label){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(Error(`${label}: ${Math.round(limit/1000)}초 넘게 서버 응답이 없어 멈췄습니다. ‘적용’을 다시 누르세요.`),{timeout:true})),limit);})]).finally(()=>clearTimeout(timer));}
  // 계산이 실패하거나 시간을 넘기면 결과를 비워 다음에 다시 계산한다.
  function reviewList(){if(!reviewOps){const p=within(operations(),'바뀌는 것 계산');reviewOps=p;p.catch(()=>{if(reviewOps===p){reviewOps=null;previewKey=null;}});}return reviewOps;}
- function refreshReview(){const key=JSON.stringify([work.date,work.targets,work.main,work.extra,work.weekday,Object.values(work.slots).map(s=>[s.id,s.value,s.skip,s.locked,s.choice])]);
+ function refreshReview(){const key=JSON.stringify([work.date,work.targets,work.main,work.extra,work.weekday,Object.values(work.slots).map(s=>[s.id,s.value,s.skip,s.locked,s.choice?.id||null])]);
   if(work.reviewInput===key)return;
   work.includeManual??=Object.fromEntries(Object.keys(work.include).map(k=>[k,true]));
   for(const k of Object.keys(work.include))if(!work.includeManual[k])delete work.include[k];
@@ -301,8 +316,8 @@
  function save(group=null){if(!work||restoring)return;for(const g of work.main.groups)for(const p of g.points)syncBlanks(p);remember(group);try{sessionStorage.setItem(recoveryKey,JSON.stringify({author:C.worker(),work,seq}));}catch{message('브라우저에 작업을 보존하지 못했습니다. 이 창을 닫으면 다시 채워야 합니다.');}}
  function lock(value){busy=value;dialog.setAttribute('aria-busy',String(value));for(const e of dialog.querySelectorAll('button,input,select'))e.disabled=value;if(!value)render();}
  async function run(fn){if(busy)return;lock(true);try{await fn();}catch(e){message(e.message);}finally{lock(false);}}
- async function loadFile(file){if(!/\.hwp$/i.test(file.name))throw Error('HWP 5 파일을 선택하세요.');if(file.size>16*1024*1024)throw Error('16MB 이내 주보를 선택하세요.');const parsed=BP.parse(await file.arrayBuffer());plans.clear();YebaeonSearch.clear();reviewOps=null;staged=null;previewKey=null;previewGen++;previewing=false;ui.active=null;build(parsed,file.name);resetHistory();save();render();message(file.name+(parsed.date?'':' · 주보 날짜를 찾지 못했습니다. 파일 이름 옆에 날짜를 입력하세요.'));}
- button.onclick=()=>{if(!C.needUser())return;if(!work){try{const saved=JSON.parse(sessionStorage.getItem(recoveryKey)||'null');if(saved?.author===C.worker()&&saved.work&&confirm('이 탭의 주보 준비 작업을 이어서 할까요?')){work=saved.work;seq=saved.seq||0;resetHistory();}}catch{message('보존한 주보 작업을 읽지 못했습니다. 주보를 다시 여세요.');}}render();dialog.showModal();};
+ async function loadFile(file){if(!/\.hwp$/i.test(file.name))throw Error('HWP 5 파일을 선택하세요.');if(file.size>16*1024*1024)throw Error('16MB 이내 주보를 선택하세요.');const parsed=BP.parse(await file.arrayBuffer());plans.clear();YebaeonSearch.clear();reviewOps=null;staged=null;previewKey=null;previewGen++;previewing=false;ui.active=null;build(parsed,file.name);resetHistory();save();render();message(file.name+(parsed.date?'':' · 주보 날짜를 찾지 못했습니다. 파일 이름 옆에 날짜를 입력하세요.'));findPlaced();}
+ button.onclick=()=>{if(!C.needUser())return;if(!work){try{const saved=JSON.parse(sessionStorage.getItem(recoveryKey)||'null');if(saved?.author===C.worker()&&saved.work&&confirm('이 탭의 주보 준비 작업을 이어서 할까요?')){work=saved.work;seq=saved.seq||0;resetHistory();}}catch{message('보존한 주보 작업을 읽지 못했습니다. 주보를 다시 여세요.');}}render();dialog.showModal();findPlaced();};
  $('bulletinClose').onclick=()=>{if(!busy)dialog.close();};dialog.addEventListener('cancel',e=>{if(busy)e.preventDefault();});$('bulletinScrim').onclick=closeSheet;
  $('bulletinPrev').onclick=()=>{const i=STEPS.findIndex(s=>s[0]===work.step);if(work.step==='song'&&work.svc>0)work.svc--;else if(i>0){work.step=STEPS[i-1][0];if(work.step==='song')work.svc=2;}else return;ui.active=null;save();render();};
  $('bulletinNext').onclick=()=>{const i=STEPS.findIndex(s=>s[0]===work.step);if(work.step!=='review'){if(work.step==='song'&&work.svc<2)work.svc++;else work.step=STEPS[i+1][0];ui.active=null;save();render();return;}if(work.results&&work.results.every(r=>r.ok)){dialog.close();return;}run(commit);};

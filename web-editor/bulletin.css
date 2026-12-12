@@ -87,6 +87,9 @@
 .bulletin-slot .bad,.bulletin-results .bad,.bulletin-note.bad,.bulletin-op .bad{color:#b4233c}
 .bulletin-cands{grid-column:1 / -1;display:grid;gap:4px;margin-top:4px;padding:8px;background:var(--paper,#f2f4f8);border-radius:6px}
 .bulletin-cands[hidden]{display:none}
+.bulletin-placed{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;padding:4px 6px;font-size:12px;color:#1f7a4a}
+.bulletin-placed small{flex:1;min-width:0;color:#5b677b}
+.bulletin-placed button{padding:2px 8px;font-size:12px}
 
 
 
