@@ -107,7 +107,7 @@
 - (NSString *)webLink:(NSString *)path;
 - (BOOL)hasLocalDocument:(NSString *)path;       // 문서 폴더에 그 파일이 있나(NFC·NFD 모두)          // Studio에서 그 문서 열기
 - (NSData *)serverBytes:(NSString *)path;        // 차이 창용 서버 바이트
-+ (NSData *)comparableBytes:(NSData *)data;      // 차이 창용: Sync가 같은지 판단할 때 쓰는 비교용 글(4판)
++ (NSData *)comparableBytes:(NSData *)data;      // 차이 창용: Sync가 같은지 판단할 때 쓰는 비교용 글(5판)
 // 백업 회차(profile/backups 아래 폴더) 수와 합친 크기 {count, bytes, keep(남길 회차 이름 또는 ""), keepBytes}. 창을 열 때와 적용·정리 뒤에만 센다.
 - (NSDictionary *)backupSummary;
 // 가장 최근 적용 회차(마지막 적용 되돌리기에 쓰임, 영수증 lastApplyID)만 남기고 나머지 회차를 macOS 휴지통으로 옮긴다.

@@ -624,6 +624,17 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         Check(![collided containsObject:@"서식 찬양.pro6"] && [engine.receipt document:@"서식 찬양.pro6"] != nil, [NSString stringWithFormat:@"RTF notation differences are the same content: %@", collided]);
         Check([collided containsObject:@"서식 크기.pro6"], [NSString stringWithFormat:@"a font size change still differs: %@", collided]);
 
+        // 26-1. 그림 요소 칠 색: Studio가 쓴 빈 값과 PP6가 저장하며 채운 "0 0 0 0"은 같은 내용이다. 다른 색은 여전히 다르다.
+        Check([Doc(@"<RVImageElement source=\"a.jpg\" fillColor=\"0 0 0 0\"/>") writeToFile:Local(@"칠 같음") atomically:YES], @"PP6-saved image fill on the mac");
+        Check([Doc(@"<RVImageElement source=\"a.jpg\" fillColor=\"1 0 0 1\"/>") writeToFile:Local(@"칠 다름") atomically:YES], @"coloured image fill on the mac");
+        [web upload:Doc(@"<RVImageElement source=\"a.jpg\" fillColor=\"\"/>") path:@"칠 같음.pro6" previous:nil];
+        [web upload:Doc(@"<RVImageElement source=\"a.jpg\" fillColor=\"\"/>") path:@"칠 다름.pro6" previous:nil];
+        Sync();
+        full = [engine fullCheck];
+        collided = [full[@"collisions"] valueForKey:@"path"];
+        Check(![collided containsObject:@"칠 같음.pro6"] && [engine.receipt document:@"칠 같음.pro6"] != nil, [NSString stringWithFormat:@"an empty image fill equals PP6's 0 0 0 0: %@", collided]);
+        Check([collided containsObject:@"칠 다름.pro6"], [NSString stringWithFormat:@"a real image fill colour still differs: %@", collided]);
+
         // 27. 차이 창 읽기: PP6가 저장한 그룹 여러 개 문서(XML 선언 없음)도 장마다 자기 요소만 읽는다.
         NSString *(^Box)(NSString *) = ^NSString *(NSString *text) {
             return [NSString stringWithFormat:@"<RVTextElement displayName=\"Default\"><RVRect3D rvXMLIvarName=\"position\">{0 0 0 10 10}</RVRect3D><NSString rvXMLIvarName=\"RTFData\">%@</NSString></RVTextElement>", [[[head stringByAppendingFormat:@"\\f0 %@}", text] dataUsingEncoding:NSASCIIStringEncoding] base64EncodedStringWithOptions:0]]; };

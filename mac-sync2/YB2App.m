@@ -800,7 +800,7 @@ static NSString *DifferenceText(NSString *label, NSData *local, NSData *remote) 
 static NSString *FirstDifference(NSData *local, NSData *remote) {
     if (local && remote && [local isEqual:remote]) return @"파일 바이트가 같습니다.";
     return [NSString stringWithFormat:@"%@\n\n%@", DifferenceText(@"파일 첫 차이", local, remote),
-            DifferenceText(@"비교용으로 맞춘 뒤 첫 차이(사용 기록·경로·XML·RTF 표기·자모)", [YB2Engine comparableBytes:local], [YB2Engine comparableBytes:remote])];
+            DifferenceText(@"비교용으로 맞춘 뒤 첫 차이(사용 기록·경로·XML·RTF 표기·그림 칠 색·자모)", [YB2Engine comparableBytes:local], [YB2Engine comparableBytes:remote])];
 }
 // 서버·영수증의 UTC 시각(ISO 8601)을 이 Mac의 시간대로: 2026-10-05 18:38
 static NSString *LocalTime(NSString *iso) {

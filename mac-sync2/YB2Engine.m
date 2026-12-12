@@ -92,10 +92,12 @@ static NSString *NeutralHashV3(NSData *data) {
     NSData *comparable = xml ? [PlainFileReferences(xml).precomposedStringWithCanonicalMapping dataUsingEncoding:NSUTF8StringEncoding] : neutral;
     return [@"v3:" stringByAppendingString:YBHash(comparable)];
 }
-// 비교용 글(4판): 사용 기록을 빼고, 파일 참조 표기를 맞추고, XML을 정규형(C14N: XML 선언 없음·속성 순서·따옴표·빈 요소 표기 통일)으로 쓰고,
+// 비교용 글: 사용 기록을 빼고, 파일 참조 표기를 맞추고, XML을 정규형(C14N: XML 선언 없음·속성 순서·따옴표·빈 요소 표기 통일)으로 쓰고,
 // 글상자 RTF는 글자와 서식 목록(YBRTFSignature)으로 바꾸고, 한글 자모 조합을 NFC로 맞춘다.
 // PP6가 다시 저장하며 바꾸는 RTF 표기(\uc1 유무, 글자 없는 글상자의 서식)와 macOS 파일 이름의 NFD 경로는 같은 글이 된다.
-static NSData *ComparableBytes(NSData *data) {
+// imageFill이 0이 아니면 그림 요소의 칠 색을 맞춘다: 1이면 빈 값을 PP6가 저장하는 "0 0 0 0"으로, -1이면 "0 0 0 0"을 빈 값으로.
+static NSString *const kEmptyFill = @"0 0 0 0";
+static NSData *ComparableBytesWith(NSData *data, int imageFill) {
     NSData *neutral = UsageNeutral(data); if (!neutral) return nil;
     NSString *xml = Text(neutral); if (!xml) return neutral;
     xml = PlainFileReferences(xml);
@@ -103,6 +105,11 @@ static NSData *ComparableBytes(NSData *data) {
     if (document.rootElement) {
         for (NSXMLNode *node in [document nodesForXPath:@"//NSString[@rvXMLIvarName='RTFData']" error:NULL])
             node.stringValue = [@"rtf:" stringByAppendingString:YBRTFSignature(node.stringValue)];
+        if (imageFill) {
+            NSString *from = imageFill > 0 ? @"" : kEmptyFill, *to = imageFill > 0 ? kEmptyFill : @"";
+            for (NSXMLNode *fill in [document nodesForXPath:@"//RVImageElement/@fillColor" error:NULL])
+                if ([fill.stringValue isEqual:from]) fill.stringValue = to;
+        }
         xml = [document.rootElement canonicalXMLStringPreservingComments:NO];
     } else {
         NSRange declaration = [xml rangeOfString:@"^\\s*<\\?xml[^>]*\\?>\\s*" options:NSRegularExpressionSearch];
@@ -110,15 +117,24 @@ static NSData *ComparableBytes(NSData *data) {
     }
     return [xml.precomposedStringWithCanonicalMapping dataUsingEncoding:NSUTF8StringEncoding];
 }
-// 4판("v4:"): 비교용 글의 sha. 새로 적는 영수증 값은 이것이다.
+// 5판: 4판에 그림 요소 칠 색 맞춤을 더한 비교용 글. Studio가 쓴 빈 칠 색과 PP6가 저장하며 채운 "0 0 0 0"은 같은 글이 된다.
+static NSData *ComparableBytes(NSData *data) { return ComparableBytesWith(data, 1); }
+// 5판("v5:"): 비교용 글의 sha. 새로 적는 영수증 값은 이것이다.
 static NSString *NeutralHash(NSData *data) {
     NSData *comparable = ComparableBytes(data);
+    return comparable ? [@"v5:" stringByAppendingString:YBHash(comparable)] : nil;
+}
+// 4판("v4:"): 칠 색을 맞추지 않은 비교용 글의 sha. 영수증에 남아 있는 4판 값과 비교할 때만 쓴다.
+static NSString *NeutralHashV4(NSData *data, int imageFill) {
+    NSData *comparable = ComparableBytesWith(data, imageFill);
     return comparable ? [@"v4:" stringByAppendingString:YBHash(comparable)] : nil;
 }
-// 영수증에 적힌 값(1~4판)과 이 바이트가 같은 내용인가
+// 영수증에 적힌 값(1~5판)과 이 바이트가 같은 내용인가.
+// 4판 값은 Studio가 칠 색을 비워 쓴 문서를 받아 적은 것일 수 있으므로, 이 바이트의 그림 칠 색 "0 0 0 0"을 빈 값으로 돌려서도 본다.
 static BOOL SameNeutral(NSData *data, NSString *stored) {
     if (!data || !stored.length) return NO;
-    if ([stored hasPrefix:@"v4:"]) return [NeutralHash(data) isEqual:stored];
+    if ([stored hasPrefix:@"v5:"]) return [NeutralHash(data) isEqual:stored];
+    if ([stored hasPrefix:@"v4:"]) return [NeutralHashV4(data, 0) isEqual:stored] || [NeutralHashV4(data, -1) isEqual:stored];
     if ([stored hasPrefix:@"v3:"]) return [NeutralHashV3(data) isEqual:stored];
     if ([stored hasPrefix:@"v2:"]) return [NeutralHashV2(data) isEqual:stored];
     return [LegacyNeutral(data) isEqual:stored];
@@ -404,7 +420,7 @@ static NSString *ImageDiskPath(NSString *path) {
                 }
                 if (macEdited) {
                     NSData *bytes = YBReadSafeFile(self.root, path, NULL);
-                    NSString *neutral = NeutralHash(bytes), *base = knownDoc[@"neutral"];   // base는 1~4판 중 하나
+                    NSString *neutral = NeutralHash(bytes), *base = knownDoc[@"neutral"];   // base는 1~5판 중 하나
                     // 1차 영수증에는 neutral이 없다. 서버가 그대로면 그 버전 바이트로 한 번 계산한다.
                     if (!base && serverSame) { @try { base = NeutralHash([self.server download:doc]); } @catch (NSException *e) {} }
                     if (neutral && SameNeutral(bytes, base)) {
