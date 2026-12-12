@@ -3,7 +3,6 @@
    편집 중 실행취소는 이 칸 안에서 먼저 되돌리고, 더 되돌릴 것이 없으면 편집을 끝내고 문서 실행취소로 넘긴다. */
 (function(){'use strict';
  const E=YebaeonEditor,P=PP6,L=()=>window.YebaeonLayout,$=id=>document.getElementById(id);
- const SWATCH=['#ffffff','#ffe27a','#8fd3ff','#ff8a8a','#b9f5a0'];
  let element=null,id=null,root=null,body=null,styles=[],keys=[],base=null,saved=[0,0],began=false,undo=[],redo=[],lastPush=0,selQueued=0;
  const parsed=()=>P.parseRTF(P.textNode(element)?.textContent||'');
  function styleIndex(s){const k=JSON.stringify(s);let i=keys.indexOf(k);if(i<0){keys.push(k);styles.push(s);i=styles.length-1;}return i;}
@@ -64,13 +63,13 @@
   const st=selectionStyle(),fonts=[...new Set([st.font,...PP6Fonts.choices().map(f=>f.name)])],has=k=>runsIn(...saved).every(r=>!!r.style[k]);
   mini.innerHTML=`<select data-mf aria-label="고른 글자 글꼴">${fonts.map(f=>`<option${f===st.font?' selected':''}>${f.replace(/[&<>"]/g,'')}</option>`).join('')}</select><span class="dv"></span>`
    +[['bold','B','굵게'],['italic','I','기울임'],['underline','U','밑줄'],['strike','S','취소선']].map(([k,l,t])=>`<button type="button" data-mt="${k}" class="lp-${k}${has(k)?' on':''}" title="${t}" aria-label="${t}">${l}</button>`).join('')
-   +'<span class="dv"></span>'+SWATCH.map(c=>`<button type="button" class="lp-sw" data-mc="${c}" style="background:${c}" aria-label="색 ${c}"></button>`).join('')
+   +'<span class="dv"></span>'+L().palette(4).map(c=>`<button type="button" class="lp-sw" data-mc="${c}" style="background:${c}" aria-label="색 ${c}"></button>`).join('')+'<input type="color" class="lp-pick" data-mpick value="#ffffff" title="다른 색" aria-label="다른 색">'
    +'<span class="dv"></span><button type="button" data-ms="-4">작게</button><button type="button" data-ms="4">크게</button><button type="button" data-mclear>서식 지우기</button>';
   mini.hidden=false;const r=s.getRangeAt(0).getBoundingClientRect(),mh=mini.offsetHeight,mw=mini.offsetWidth;let y=r.top-mh-10;if(y<8)y=r.bottom+10;mini.style.top=y+'px';mini.style.left=Math.max(8,Math.min(innerWidth-mw-8,r.left+r.width/2-mw/2))+'px';}
  mini.addEventListener('mousedown',ev=>{if(ev.target.closest('button'))ev.preventDefault();});
  mini.addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||!element)return;const d=b.dataset;
-  if(d.mt)toggle(d.mt);else if(d.mc)format({color:d.mc});else if(d.ms)sizeStep(Number(d.ms));else if('mclear' in d)format({bold:false,italic:false,underline:false,strike:false,font:base.font,size:base.size,color:base.color});});
- mini.addEventListener('change',ev=>{if(ev.target.dataset.mf!=null&&element){format({font:ev.target.value});}});
+  if(d.mt)toggle(d.mt);else if(d.mc){L().useColor(d.mc);format({color:d.mc});}else if(d.ms)sizeStep(Number(d.ms));else if('mclear' in d)format({bold:false,italic:false,underline:false,strike:false,font:base.font,size:base.size,color:base.color});});
+ mini.addEventListener('change',ev=>{if(!element)return;if(ev.target.dataset.mf!=null)format({font:ev.target.value});else if(ev.target.dataset.mpick!=null){L().useColor(ev.target.value);format({color:ev.target.value});}});
 
  /* 시작·끝 */
  function start(e,ev,selectAll){if(!e||e.tagName!=='RVTextElement')return;if(element)stop(true);const lay=L();if(lay.locked(e))return;

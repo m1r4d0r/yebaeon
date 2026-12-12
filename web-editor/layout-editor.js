@@ -4,7 +4,7 @@
 (function(){'use strict';
  const E=YebaeonEditor,P=PP6,$=id=>document.getElementById(id);
  const DIRS={nw:[-1,-1],n:[0,-1],ne:[1,-1],e:[1,0],se:[1,1],s:[0,1],sw:[-1,1],w:[-1,0]};
- const SWATCH=['#ffffff','#ffe27a','#8fd3ff','#ff8a8a','#b9f5a0','#000000'],FILLS=['rgba(0,0,0,0.45)','#ffffff','#ffe27a','#2f7bff'];
+ const FILLS=['rgba(0,0,0,0.45)'];
  const locks=new Set();
  let sel=null,multi=[],tab='text',alignTo='sel',slideIndex=-1,key='',gesture=null,drawID=0,armed=null,swipe=null,lastTap={id:null,t:0},paintQueued=0,lastEdit={k:'',t:0},clip=null,pasteCount=0,clipFired=false,hideId=null,scale=1,menuOpen=false;
  const T=()=>window.YebaeonLayoutText,I=()=>window.YebaeonLayoutImage;
@@ -26,6 +26,11 @@
 
  /* 색: PP6는 "r g b a"(0~1) 실수로 적는다. */
  const toHex=c=>{const s=String(c||'');if(s.startsWith('#'))return s.slice(0,7);const m=s.match(/[\d.]+/g)||[];return '#'+[0,1,2].map(i=>Math.round(Number(m[i]||0)).toString(16).padStart(2,'0')).join('');};
+ /* 색 원: 흰색·검정 다음에 최근 쓴 색(이 브라우저에 저장) */
+ const RECENT_KEY='yebaeon.layout.recentColors';
+ const recentColors=()=>{try{const l=JSON.parse(localStorage.getItem(RECENT_KEY)||'[]');return Array.isArray(l)?l.filter(c=>/^#[0-9a-f]{6}$/.test(c)):[];}catch{return [];}};
+ function useColor(c){const h=toHex(c).toLowerCase();if(!/^#[0-9a-f]{6}$/.test(h)||h==='#ffffff'||h==='#000000')return;try{localStorage.setItem(RECENT_KEY,JSON.stringify([h,...recentColors().filter(x=>x!==h)].slice(0,8)));}catch{}}
+ const palette=n=>['#ffffff','#000000',...recentColors().slice(0,n)];
  function floats(css,alpha){const s=String(css).trim();let r,g,b,a=1;if(s.startsWith('#')){r=parseInt(s.slice(1,3),16);g=parseInt(s.slice(3,5),16);b=parseInt(s.slice(5,7),16);}else{const m=s.match(/[\d.]+/g)||[0,0,0];[r,g,b]=m.slice(0,3).map(Number);if(m[3]!=null)a=Number(m[3]);}if(alpha!=null)a=alpha;return [r/255,g/255,b/255,a].map(n=>String(Math.round(n*1e6)/1e6)).join(' ');}
  function cssOf(fl){const v=String(fl||'').trim().split(/\s+/).map(Number);if(v.length<3||!v.every(Number.isFinite))return null;return {hex:'#'+v.slice(0,3).map(n=>Math.round(n*255).toString(16).padStart(2,'0')).join(''),alpha:v[3]??1};}
 
@@ -203,13 +208,13 @@
  const swatches=(items,cur,k)=>items.map(c=>`<button type="button" class="lp-sw${cur&&toHex(cur)===toHex(c)?' on':''}" data-${k}="${c}" style="background:${c}" title="${c}" aria-label="색 ${c}"></button>`).join('');
  const val=v=>`<span class="lp-val">${v}</span>`;
  function boxRows(e){const s=strokeOf(e),fill=P.attr(e,'drawingFill')==='true'?cssOf(P.attr(e,'fillColor')):null,o=Math.round(Number(P.attr(e,'opacity','1'))*100);
-  return (isText(e)?row('바탕색',`<button type="button" class="lp-sw none${fill?'':' on'}" data-fill="" title="없음" aria-label="바탕 없음"></button>${FILLS.map(c=>{const f=cssOf(floats(c)),on=fill&&fill.hex===f.hex&&Math.abs(fill.alpha-f.alpha)<.02;return `<button type="button" class="lp-sw${on?' on':''}" data-fill="${c}" style="background:${c}" title="${c}" aria-label="바탕 ${c}"></button>`;}).join('')}<input type="color" data-f="fillColor" value="${fill?.hex||'#000000'}" title="다른 바탕색">`):'')
-  +row('테두리',`${num('strokeWidth',s.on?s.width:0,1,0,100,'테두리 두께')}<input type="color" data-f="strokeColor" value="${s.color}" title="테두리 색">`)
+  return (isText(e)?row('바탕색',`<button type="button" class="lp-sw none${fill?'':' on'}" data-fill="" title="없음" aria-label="바탕 없음"></button>${[...FILLS,...palette(4)].map(c=>{const f=cssOf(floats(c)),on=fill&&fill.hex===f.hex&&Math.abs(fill.alpha-f.alpha)<.02;return `<button type="button" class="lp-sw${on?' on':''}" data-fill="${c}" style="background:${c}" title="${c}" aria-label="바탕 ${c}"></button>`;}).join('')}<input type="color" class="lp-pick" data-f="fillColor" value="${fill?.hex||'#000000'}" title="다른 바탕색">`):'')
+  +row('테두리',`${num('strokeWidth',s.on?s.width:0,1,0,100,'테두리 두께')}<input type="color" class="lp-pick" data-f="strokeColor" value="${s.color}" title="테두리 색">`)
   +row('모서리',num('radius',Number(P.attr(e,'bezelRadius','0')),2,0,2000,'모서리 둥글기'))
   +row('투명도',`<input type="range" data-f="opacity" min="0" max="100" value="${o}" aria-label="투명도">${val(o+'%')}`);}
  function fxRows(e){const d=shadowOf(e),off=d.on?'':' disabled',s=isText(e)?textStyle(e):null;
-  return (s?row('외곽선',`${num('outline',Math.abs(s.strokeWidth||0),1,0,100,'글자 외곽선')}<span class="lp-cap">%</span><input type="color" data-f="outlineColor" value="${toHex(s.strokeColor||'#000000')}" title="외곽선 색">`):'')
-  +row('그림자',`${pick('shadow',[['1','켜기'],['0','끄기']],d.on?'1':'0')}<input type="color" data-f="shadowColor" value="${d.color}" title="그림자 색"${off}>`)
+  return (s?row('외곽선',`${num('outline',Math.abs(s.strokeWidth||0),1,0,100,'글자 외곽선')}<span class="lp-cap">%</span><input type="color" class="lp-pick" data-f="outlineColor" value="${toHex(s.strokeColor||'#000000')}" title="외곽선 색">`):'')
+  +row('그림자',`${pick('shadow',[['1','켜기'],['0','끄기']],d.on?'1':'0')}<input type="color" class="lp-pick" data-f="shadowColor" value="${d.color}" title="그림자 색"${off}>`)
   +row('진하기',`<input type="range" data-f="shadowAlpha" min="0" max="100" value="${d.alpha}" aria-label="그림자 진하기"${off}>${val(d.alpha+'%')}`)
   +row('흐림',`<input type="range" data-f="shadowBlur" min="0" max="60" value="${d.blur}" aria-label="그림자 흐림"${off}>${val(d.blur)}`)
   +row('거리',`<input type="range" data-f="shadowDist" min="0" max="60" value="${d.dist}" aria-label="그림자 거리"${off}>${val(d.dist)}`)
@@ -229,7 +234,7 @@
     h+=row('글꼴',`<select data-f="font" aria-label="글꼴">${fonts.map(f=>`<option${f===s.font?' selected':''}>${esc(f)}</option>`).join('')}</select>`)
     +row('크기',`<span class="lp-join"><button type="button" data-act="sz-" title="작게">−</button><button type="button" data-act="sz+" title="크게">+</button></span>${num('size',s.size,1,1,1000,'글자 크기')}`)
     +row('모양',`<span class="lp-join">${[['bold','B','굵게 ⌘B'],['italic','I','기울임 ⌘I'],['underline','U','밑줄 ⌘U'],['strike','S','취소선']].map(([k,l,t])=>`<button type="button" data-tog="${k}" class="lp-${k}${has(k)?' on':''}" title="${t}" aria-label="${t.split(' ')[0]}">${l}</button>`).join('')}</span><button type="button" data-caps class="${P.attr(e,'useAllCaps')==='true'?'on':''}" title="모두 대문자">Aa</button>`)
-    +row('색',`${swatches(SWATCH,s.color,'color')}<input type="color" data-f="color" value="${toHex(s.color)}" title="다른 색">`)
+    +row('색',`${swatches(palette(5),s.color,'color')}<input type="color" class="lp-pick" data-f="color" value="${toHex(s.color)}" title="다른 색">`)
     +row('정렬',pick('align',[['left','왼쪽'],['center','가운데'],['right','오른쪽'],['justify','양쪽']],s.align))
     +row('세로',pick('valign',[['1','위'],['0','가운데'],['2','아래']],P.attr(e,'verticalAlignment','0')))
     +row('줄간격',`${num('leading',s.leading||0,1,-1000,1000,'줄간격')}<span class="lp-cap">자간</span>${num('tracking',s.tracking||0,1,-1000,1000,'자간')}`)
@@ -251,6 +256,8 @@
   E.status(count?`다른 장의 '${nameValue}' 상자 ${count}개에 같은 서식을 넣었어요.`:`다른 장에 '${nameValue}' 상자가 없어요.`);}
  const props=$('layerProperties');
  props.addEventListener('mousedown',ev=>{if(ev.target.closest('button'))ev.preventDefault();});
+ props.addEventListener('click',ev=>{const b=ev.target.closest('button[data-color],button[data-fill]');if(b&&!b.disabled)useColor(b.dataset.color||b.dataset.fill);},true);
+ props.addEventListener('change',ev=>{if(ev.target.type==='color')useColor(ev.target.value);},true);
  props.addEventListener('click',safe(ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;const d=b.dataset,e=byId(sel);
   if(d.tab){tab=d.tab;panel();return;}if(d.alto){alignTo=d.alto;panel();return;}if(d.al){align(d.al);return;}if(d.dist){distribute(d.dist);return;}
   if(d.act&&['dup','del','lock'].includes(d.act)&&multi.length){act(d.act);return;}
@@ -323,5 +330,5 @@
  for(const event of ['yebaeonrender','yebaeonselection'])window.addEventListener(event,render);window.addEventListener('pp6fontschange',()=>paint());
  const stageResize=typeof ResizeObserver==='function'?new ResizeObserver(()=>{if(E.view()==='editor'){overlay();queuePaint();}}):null;stageResize?.observe($('layoutStage'));
  window.YebaeonLayout={paint,turn,focus:()=>{$('layoutStage').focus({preventScroll:true});},render,select,active:()=>byId(sel),selected:()=>ids().map(byId).filter(Boolean),
-  edit,overlay,panel,hint,layers,hide:id=>{hideId=id;paint();},idOf,byId,space,scale:()=>scale,toModel,place,floats,toHex,newText,locked:e=>locks.has(idOf(e))};
+  edit,overlay,panel,hint,layers,hide:id=>{hideId=id;paint();},idOf,byId,space,scale:()=>scale,toModel,place,floats,toHex,newText,locked:e=>locks.has(idOf(e)),palette,useColor};
 })();

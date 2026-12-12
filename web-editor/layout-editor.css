@@ -45,7 +45,6 @@
 .layout-mini button.on{background:#3e55cf;border-color:#3e55cf;color:#fff}
 .layout-mini select{height:28px;max-width:150px;background:#2a2d34;color:#eee;border:1px solid #3a3e47;border-radius:6px;font-size:12px;padding:0 4px}
 .layout-mini .dv{width:1px;height:20px;background:#3a3e47;margin:0 2px}
-.layout-mini .lp-sw{border-color:#3a3e47}
 
 /* 자르기 */
 #layoutCropView{position:absolute;inset:0}
@@ -67,10 +66,9 @@
 .lp-row>.lp-cap:first-child{width:44px;flex:none}
 .lp-row button{height:28px;padding:0 9px;font-size:12px}
 .lp-row button.on,.lp-tabs button.on{background:#e7ecff;border-color:#3e55cf;color:#24369a}
-.lp-row select{flex:1;min-width:0;height:28px}
-.lp-row input[type=number]{width:58px;height:28px}
+.lp-row select{flex:1;min-width:0;height:28px;padding:0 6px;line-height:26px}
+.lp-row input[type=number]{width:58px;height:28px;padding:0 6px}
 .lp-row input[type=range]{flex:1;width:auto;min-width:60px;accent-color:#3e55cf}
-.lp-row input[type=color]{width:28px;height:28px;padding:2px}
 .lp-val{min-width:34px;text-align:right;font-size:12px;color:#7a879c;font-variant-numeric:tabular-nums}
 .lp-join{display:flex;flex:none}
 .lp-join button{border-radius:0;margin-left:-1px}
@@ -80,9 +78,16 @@
 .lp-tabs button{flex:1;border:0;border-radius:0;height:28px;font-size:12px;background:transparent}
 .lp-tabs button.on{background:#3e55cf;color:#fff}
 .lp-bold{font-weight:900}.lp-italic{font-style:italic;font-family:Georgia,serif}.lp-underline{text-decoration:underline}.lp-strike{text-decoration:line-through}
-.lp-sw{width:22px;height:22px;padding:0!important;border-radius:50%;border:2px solid var(--line,#dce2ed);flex:none}
-.lp-sw.on{border-color:#3e55cf;box-shadow:0 0 0 2px #fff inset}
-.lp-sw.none{background:repeating-linear-gradient(45deg,#fff 0 4px,#dce2ed 4px 6px)}
+.lp-row button.lp-sw,.layout-mini button.lp-sw{width:22px;height:22px;min-width:22px;padding:0;border-radius:50%;border:2px solid var(--line,#dce2ed);flex:none;box-sizing:border-box}
+.lp-row button.lp-sw.on,.layout-mini button.lp-sw.on{border-color:#3e55cf;box-shadow:0 0 0 2px #fff inset}
+.layout-mini button.lp-sw{border-color:#3a3e47}
+.lp-row button.lp-sw.none{background:repeating-linear-gradient(45deg,#fff 0 4px,#dce2ed 4px 6px)}
+/* 다른 색 고르기: 무지개 원 */
+.lp-pick{-webkit-appearance:none;appearance:none;width:22px;height:22px;min-width:22px;padding:0;border:0;border-radius:50%;flex:none;cursor:pointer;background:conic-gradient(#ff3b30,#ffcc00,#34c759,#00c7be,#007aff,#af52de,#ff2d55,#ff3b30);box-sizing:border-box}
+.lp-pick::-webkit-color-swatch-wrapper{padding:0}
+.lp-pick::-webkit-color-swatch{border:0;opacity:0}
+.lp-pick::-moz-color-swatch{border:0;opacity:0}
+.lp-pick:disabled{opacity:.45;cursor:default}
 .lp-dial{width:28px;height:28px;border-radius:50%;border:1px solid var(--line,#dce2ed);position:relative;flex:none;cursor:pointer;touch-action:none}
 .lp-dial i{position:absolute;left:50%;top:50%;width:12px;height:2px;margin-top:-1px;background:#3e55cf;transform-origin:0 50%}
 .lp-dial.off{opacity:.4;cursor:default}
