@@ -277,8 +277,35 @@
     const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)), n=>n.toString(16).padStart(2,'0')).join('');
     if (hash !== version.sha256) throw new Error('이전 버전의 내용 확인에 실패했습니다. 복원하지 않았습니다.');
     const result = await (await api(`/documents/${doc.id}`, {method:'PUT',headers:{'Content-Type':'application/xml; charset=utf-8','If-Match':`"${doc.version}"`},body:bytes})).json();
-    historyDoc = {...result.document}; await history();
-    $('historyMessage').textContent=`${result.unchanged ? '이미 같은 내용입니다.' : '버전 ' + result.document.version + '으로 복원했습니다.'} 편집 중인 화면은 유지됩니다. 최신 내용은 문서를 다시 열어 확인하세요.`;
+    historyDoc = {...result.document};
+    const shown = await showRestored(result.document);
+    await history();
+    $('historyMessage').textContent=`${result.unchanged ? '이미 같은 내용입니다.' : '버전 ' + result.document.version + '으로 복원했습니다.'} ${shown}`;
+  }
+  // 복원한 문서가 이 화면에 열려 있고 저장하지 않은 변경이 없으면 서버 최신으로 다시 연다.
+  async function showRestored(doc) {
+    if (linked?.id !== doc.id) return '';
+    if (editor.isDirty(doc.id)) return '이 화면에 저장하지 않은 변경이 있어 화면은 그대로 둡니다. 저장하면 최신 버전과 어떻게 할지 고르게 됩니다.';
+    try {
+      const value = await verified(doc.id);
+      if (linked?.id !== doc.id || editor.isDirty(doc.id)) return '';
+      if (!editor.open(value.xml, value.doc.name, true, value.doc.id)) throw new Error();
+      linked = {...value.doc, serial:editor.state().serial}; baseXML = value.xml; draftMark = null; update();
+      window.dispatchEvent(new CustomEvent('yebaeonclouddocument', {detail:{doc:value.doc}}));
+      return '화면도 이 버전으로 다시 열었습니다.';
+    } catch (_) { return '화면은 다시 열지 못했습니다. 문서를 다시 열어 확인하세요.'; }
+  }
+  // 저장 이력의 '현재'와 복원 기준은 서버의 최신 버전이다.
+  async function openHistory() {
+    const opened = {...linked};
+    historyDoc = opened; $('historyList').replaceChildren(); $('historyMore').hidden = true;
+    $('historyMessage').textContent = '저장 이력을 불러오고 있습니다…'; $('historyDialog').showModal();
+    try {
+      const latest = (await (await api('/documents/' + opened.id)).json()).document;
+      if (historyDoc !== opened) return;
+      historyDoc = {...latest};
+    } catch (error) { if (historyDoc === opened) $('historyMessage').textContent = error.message; return; }
+    await history();
   }
   async function history(more = false) {
     if (!historyDoc || !needUser()) return;
@@ -301,7 +328,7 @@
           download,current?P.el('span',{class:'line-slot'}):P.el('button',{type:'button',class:'line-btn line-slot',onclick:restore},'복원')));
       }
       if(!more&&!result.versions.length)list.append(P.el('p',{class:'line-empty'},'저장 기록이 없습니다.'));
-      historyNext=result.next; $('historyMore').hidden=!historyNext; $('historyMessage').textContent=doc.path;
+      historyNext=result.next; $('historyMore').hidden=!historyNext; $('historyMessage').textContent=doc.path+(linked?.id===doc.id&&linked.version!==doc.version?` · 이 화면은 버전 ${linked.version}을 열고 있습니다. 문서를 다시 열면 최신 버전을 봅니다.`:'');
     } catch(error) { $('historyMessage').textContent=error.message; }
   }
   $('entryForm').onsubmit = async event => {
@@ -368,7 +395,7 @@
     try { await preserveWorkerDrafts(); await api('/session', { method: 'DELETE' }); $('accountMenu').hidden=true; user = null; update(); $('accountDialog').close(); showEntry(); }
     catch (error) { $('accountMessage').textContent = error.message; }
   };
-  $('cloudHistory').onclick = () => { if (linked && needUser()) { historyDoc = { ...linked }; $('historyDialog').showModal(); history(); } };
+  $('cloudHistory').onclick = () => { if (linked && needUser()) openHistory(); };
   async function activity(more=false){
     const sequence=++activitySequence;if(!needUser())return;if(!$('activityDialog').open)$('activityDialog').showModal();$('accountMenu').hidden=true;
     const P=window.YebaeonPanels,list=$('activityList');
