@@ -87,13 +87,23 @@
   const front=slides.filter((s,i)=>!known(s)&&(at<0||i<at)),back=slides.filter((s,i)=>!known(s)&&at>=0&&i>at);
   const addTitle=()=>{if(!title){list.push(madeTitle(model,proto,fromTemplate,data));return;}const s=clone(model,title);fillTitle(s,data);list.push(s);};
   addTitle();if(data.passage)list.push(...await verseSlides(model,proto,data.passage,materials,fromTemplate));
-  const most=Math.max(0,...data.groups.map(g=>g.points.length));
-  if(most&&!points.length)notes.push('대지 서식 슬라이드가 없어 대지를 만들지 못했습니다.');
-  else if(most>points.length)notes.push(`대지 ${points.length+1}~${most} 서식이 없어 대지 ${points.length} 서식을 복제했습니다.`);
-  for(const g of data.groups)for(const [i,p] of g.points.entries()){if(!points.length)break;addTitle();const s=clone(model,points[Math.min(i,points.length-1)]);fillPoint(s,g.question,p.template,p.fills);list.push(s);for(const q of p.quotes)list.push(...await verseSlides(model,proto,q,materials,fromTemplate));}
-  if(data.groups.some(g=>g.points.length)&&points.length)addTitle();
+  const most=Math.max(0,...data.groups.map(g=>g.points.length));let formats=points,made=false;
+  if(most&&!points.length){formats=await pointTemplates(model,materials);
+   if(formats.length)notes.push('문서에 대지 서식 슬라이드가 없어 ‘대지’ 템플릿 서식으로 대지를 만들었습니다.');
+   else{made=true;notes.push('문서에 대지 서식 슬라이드가 없고 ‘대지’ 템플릿도 없어 말씀 서식으로 대지를 만들었습니다. Studio 템플릿 창에서 대지 장을 ‘대지’ 그룹에 저장해 두면 그 모양으로 만듭니다.');}}
+  if(!made&&most>formats.length)notes.push(`대지 ${formats.length+1}~${most} 서식이 없어 대지 ${formats.length} 서식을 복제했습니다.`);
+  for(const g of data.groups)for(const [i,p] of g.points.entries()){addTitle();let s;if(made)s=madePoint(model,proto,fromTemplate,g.question,p.template,p.fills);else{s=clone(model,formats[Math.min(i,formats.length-1)]);fillPoint(s,g.question,p.template,p.fills);}list.push(s);for(const q of p.quotes)list.push(...await verseSlides(model,proto,q,materials,fromTemplate));}
+  if(most)addTitle();
   if(front.length||back.length)notes.push(`형식 밖 장 ${front.length+back.length}개는 지우지 않고 ${[front.length?`앞에 ${front.length}개`:'',back.length?`뒤에 ${back.length}개`:''].filter(Boolean).join(', ')} 모아 두었습니다.`);
   await Promise.all(list.map(balanceSlide));replaceSlides(model,[...front,...list,...back]);return {xml:P.serialize(model),count:list.length,notes};}
+ // 문서에 대지 장이 없을 때 쓰는 사이트 템플릿 ‘대지’ 그룹의 장. 문서와 크기가 같고 What? 같은 질문 글상자가 있는 장만 쓴다.
+ async function pointTemplates(model,materials){const rows=await materials?.pointTemplates?.()||[],out=[];
+  for(const r of rows){if(r.width!==model.width||r.height!==model.height)continue;const doc=new DOMParser().parseFromString(r.xml,'application/xml'),slide=doc.documentElement;if(doc.querySelector('parsererror')||slide.tagName!=='RVDisplaySlide'||!isPoint(slide))continue;out.push(slide);}
+  return out;}
+ // 대지 템플릿도 없을 때: 말씀 서식 슬라이드를 빌려 본문 글상자에 ‘질문 · 대지 문장’을 넣는다. 질문은 굵게, 조금 크게.
+ function madePoint(model,proto,fromTemplate,question,template,fills){const slide=clone(model,proto);if(fromTemplate){P.ivar(slide,'array','cues')?.replaceChildren();P.ivar(slide,'RVMediaCue','backgroundMediaCue')?.remove();for(const a of ['notes','chordChartPath'])slide.setAttribute(a,'');}
+  const boxes=P.textElements(slide);if(!boxes.length)throw Error('말씀 서식 슬라이드에 글상자가 없습니다.');const {empty}=lineStyles(boxes[0]),big={...empty,size:Math.round((empty.size||60)*1.15),bold:true};
+  setLines(boxes[0],[...(question?[{text:question,style:big,balance:true}]:[]),...sentence(template,fills).map(l=>({...l,style:empty,balance:true}))]);boxes.slice(1).forEach(b=>P.setText(b,''));slide.setAttribute('label',(question||'대지').split('\n')[0]);return slide;}
  // 우리가 만드는 제목 장: 말씀 서식 슬라이드를 그대로 빌려 본문 글상자에 ‘시리즈·빈 줄·제목’, 장절 글상자에 ‘(장절)’을 넣는다.
  function madeTitle(model,proto,fromTemplate,{series,title,ref}){const slide=clone(model,proto);if(fromTemplate){P.ivar(slide,'array','cues')?.replaceChildren();P.ivar(slide,'RVMediaCue','backgroundMediaCue')?.remove();for(const a of ['notes','chordChartPath'])slide.setAttribute(a,'');}
   const boxes=P.textElements(slide);if(boxes.length<2)throw Error('말씀 서식 슬라이드에 본문·장절 글상자가 필요합니다.');const {empty}=lineStyles(boxes[0]),big={...empty,size:Math.round((empty.size||60)*1.35),bold:true},small={...empty,size:Math.round((empty.size||60)*0.8)};

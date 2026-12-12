@@ -75,6 +75,9 @@
  /* ---------- 사이트 템플릿: 서버에 저장한 그룹·슬라이드를 모두가 함께 쓴다. 템플릿 창을 열 때마다 목록을 다시 받는다. ---------- */
  let siteState='',lastGroup='';
  const jsonBody=body=>({headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ // 주보 말씀 문서에 대지 장이 없을 때 쓰는 사이트 템플릿: 그룹 이름에 ‘대지’가 든 장, 이름순.
+ async function pointTemplateRows(){await refreshSite();const rows=siteTemplates.filter(t=>/대지/.test((t.name||'').normalize('NFC'))).sort((a,b)=>String(a.label||'').localeCompare(String(b.label||''),'ko',{numeric:true}));
+  const out=[];for(const t of rows){try{await ensureTemplate(t);out.push({xml:t.xml,width:t.width,height:t.height,label:t.label});}catch{}}return out;}
  async function refreshSite(){try{const rows=(await(await YebaeonCloud.api('/templates')).json()).templates||[],known=new Map(siteTemplates.map(t=>[t.id,t]));siteTemplates=rows.map(r=>Object.assign(known.get(r.id)||{site:true,id:r.id},{name:r.group,label:r.label,width:r.width,height:r.height,format:r.format,updatedBy:r.updatedBy}));siteState='';mergeTemplates();await updateTemplateLabels();}catch(error){siteState='사이트 템플릿을 불러오지 못했습니다. '+error.message;}if($('templateDialog')?.open)await fillTemplates();}
  // 그룹 이름은 교회 PP6 템플릿 그룹이 되므로 이미 있는 교회 그룹 이름은 쓰지 않는다.
  function groupName(value){const name=value.normalize('NFC').trim();if(!name)throw new Error('템플릿 그룹 이름을 입력하세요.');if(staticTemplates.some(t=>t.name.normalize('NFC')===name))throw new Error(`‘${name}’은 교회 PP6에 이미 있는 그룹 이름입니다. 다른 이름을 쓰세요.`);return name;}
@@ -116,5 +119,5 @@
  window.addEventListener('yebaeonsession',event=>{if(event.detail.authenticated)boot().catch(e=>E.status(e.message));else{catalog=null;siteTemplates=[];mediaFiles.clear();knownFormats.clear();PP6Render.clear();}});
  function toggleBible(){if(!$('biblePanel').hidden){close();E.setView('slides');return;}$('mediaDrawer').hidden=true;return show();}
  function toggleMedia(){if(!$('mediaDrawer').hidden){$('mediaDrawer').hidden=true;E.setView('slides');return;}close();return showMedia();}
- window.YebaeonResources={async lyricTemplates(){await boot();return templates;},async lyricTemplate(id){await boot();const t=templates.find(x=>x.id===id);if(!t)throw new Error('가사 템플릿을 선택하세요.');return ensureTemplate(t);},openTemplates,templateLabel:()=>currentLabel,async bulletinMaterials(){await boot();if(!bible)bible=await(await resource('bible.json')).json();const t=templates.find(x=>x.id===DEFAULT_BIBLE_TEMPLATE_ID);if(!t)throw new Error('기본 말씀 템플릿을 찾지 못했습니다.');await ensureTemplate(t);return {bible,template:t};},boot,media,prime,showBible:show,showMedia,toggleBible,toggleMedia,draggedMedia:()=>YebaeonMediaLibrary.dragged(),closeBible:close};
+ window.YebaeonResources={async lyricTemplates(){await boot();return templates;},async lyricTemplate(id){await boot();const t=templates.find(x=>x.id===id);if(!t)throw new Error('가사 템플릿을 선택하세요.');return ensureTemplate(t);},openTemplates,templateLabel:()=>currentLabel,async bulletinMaterials(){await boot();if(!bible)bible=await(await resource('bible.json')).json();const t=templates.find(x=>x.id===DEFAULT_BIBLE_TEMPLATE_ID);if(!t)throw new Error('기본 말씀 템플릿을 찾지 못했습니다.');await ensureTemplate(t);return {bible,template:t,pointTemplates:pointTemplateRows};},boot,media,prime,showBible:show,showMedia,toggleBible,toggleMedia,draggedMedia:()=>YebaeonMediaLibrary.dragged(),closeBible:close};
 })();
