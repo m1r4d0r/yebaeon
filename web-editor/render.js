@@ -38,7 +38,7 @@
     for(const run of parsed.runs){const style=run.style,signature=JSON.stringify(style);include(style);
       for(const char of Array.from(caps?run.text.toUpperCase():run.text)){if(char==='\n'){end(style);continue;}const visible=char==='\t'?'    ':char;
         let part=line.parts.at(-1),same=part&&part.signature===signature,width=measure(ctx,(same?part.text:'')+visible,style),increment=width-(same?part.width:0);
-        if(line.width+increment>box.w&&line.parts.length){end(style);part=null;same=false;width=measure(ctx,visible,style);increment=width;}
+        if(line.width+increment>box.w&&line.parts.length){line.wrapped=true;end(style);part=null;same=false;width=measure(ctx,visible,style);increment=width;}
         if(same){part.text+=visible;part.width=width;}else line.parts.push({text:visible,width,style,signature});line.width+=increment;include(style);
       }
     }end(parsed.runs.at(-1)?.style);const total=Math.max(0,lines.reduce((n,l)=>n+l.height,0)-(lines.at(-1)?.leading||0));
@@ -51,7 +51,24 @@
     const draw=(value,at)=>{if(s.strokeWidth)ctx.strokeText(value,at,y);if(!(s.strokeWidth>0))ctx.fillText(value,at,y);};
     if(!('letterSpacing' in ctx)&&s.tracking){let at=x;for(const char of Array.from(part.text)){draw(char,at);at+=ctx.measureText(char).width+s.tracking;}}else draw(part.text,x);
     if(s.underline)ctx.fillRect(x,y+Math.max(1,s.size*.08),part.width,Math.max(1,s.size/30));
+    if(s.strike)ctx.fillRect(x,y-s.size*.3,part.width,Math.max(1,s.size/30));
   }
+  // 양쪽 정렬: 자동 줄바꿈된 줄만 남는 폭을 띄어쓰기에 나눠 준다(줄 끝 공백 제외). 마지막 줄과 직접 바꾼 줄은 왼쪽.
+  function paintRow(ctx,row,x,baseline,boxWidth){
+    const text=row.parts.map(p=>p.text).join(''),spaces=(text.replace(/ +$/,'').match(/ /g)||[]).length;
+    if(row.align!=='justify'||!row.wrapped||!spaces||row.width>=boxWidth){for(const c of row.parts){paintRun(ctx,c,x,baseline);x+=c.width;}return;}
+    const gap=(boxWidth-row.width)/spaces;let left=spaces;
+    for(const c of row.parts)for(const token of c.text.split(/( )/)){if(!token)continue;const width=measure(ctx,token,c.style);
+      if(token===' '&&left>0){left--;x+=width+gap;continue;}paintRun(ctx,{...c,text:token,width},x,baseline);x+=width;}
+  }
+  // 바탕·그림 테두리: drawingStroke와 stroke 사전(색·두께)
+  function stroke(element){if(P.attr(element,'drawingStroke')!=='true')return null;const d=P.ivar(element,'dictionary','stroke'),width=Number(d?.querySelector('[rvXMLDictionaryKey="RVShapeElementStrokeWidthKey"]')?.textContent)||0;
+    return width>0?{width,color:P.color(d.querySelector('[rvXMLDictionaryKey="RVShapeElementStrokeColorKey"]')?.textContent||'1 1 1 1')}:null;}
+  function shape(ctx,x,y,w,h,r){ctx.beginPath();r=Math.max(0,Math.min(r||0,w/2,h/2));if(r&&ctx.roundRect)ctx.roundRect(x,y,w,h,r);else ctx.rect(x,y,w,h);}
+  // 캔버스 그림자 값은 변환을 따르지 않으므로 그리는 배율을 곱한다.
+  function shadow(ctx,element,k){if(P.attr(element,'drawingShadow')!=='true')return;const source=P.ivar(element,'shadow','shadow')?.textContent||'',parts=source.split('|'),offset=parts[2]?.match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[0,0];
+    ctx.shadowColor=P.color(parts[1]||'0 0 0 .333333');ctx.shadowBlur=Math.max(0,Number(parts[0])||0)*k;ctx.shadowOffsetX=(offset[0]||0)*k;ctx.shadowOffsetY=-(offset[1]||0)*k;}
+  const scaleOf=ctx=>{const m=ctx.getTransform?.();return m?Math.hypot(m.a,m.b)||1:1;};
   function fit(canvas,model,fallback=400){const cssWidth=canvas.getBoundingClientRect().width||fallback,dpr=Math.max(1,Math.min(3,window.devicePixelRatio||1));
     // Use screen pixels, capped at the actual document resolution and 4M pixels.
     const width=Math.max(1,Math.round(Math.min(model.width,cssWidth*dpr,Math.sqrt(4194304*model.width/model.height)))),height=Math.max(1,Math.round(width*model.height/model.width));
@@ -63,21 +80,22 @@
     if(!box.w || !box.h)return;
     const result=layout(ctx,parsed,box,P.attr(element,'useAllCaps')==='true'),{lines,total}=result;
     if(result.overflow)warnings.push('텍스트가 상자 높이를 넘습니다');
+    const k=scaleOf(ctx),radius=Number(P.attr(element,'bezelRadius','0'))||0,line=stroke(element);
     ctx.save();ctx.translate(box.x+box.w/2,box.y+box.h/2);ctx.rotate(Number(P.attr(element,'rotation','0'))*Math.PI/180);ctx.translate(-box.w/2,-box.h/2);
     ctx.beginPath();ctx.rect(0,0,box.w,box.h);ctx.clip();
     ctx.globalAlpha=Math.max(0,Math.min(1,Number(P.attr(element,'opacity','1'))));
-    if(P.attr(element,'drawingFill')==='true'){ctx.fillStyle=P.color(P.attr(element,'fillColor'));ctx.fillRect(0,0,box.w,box.h);}
+    if(P.attr(element,'drawingFill')==='true'){ctx.fillStyle=P.color(P.attr(element,'fillColor'));shape(ctx,0,0,box.w,box.h,radius);ctx.fill();}
+    if(line){const half=Math.min(line.width,box.w,box.h)/2;ctx.strokeStyle=line.color;ctx.lineWidth=half*2;shape(ctx,half,half,box.w-half*2,box.h-half*2,Math.max(0,radius-half));ctx.stroke();}
     // PP6 alignment and text metrics still need native visual comparison.
     const vertical=P.attr(element,'verticalAlignment','0');
     let y=vertical==='1'?0:vertical==='2'?box.h-total:(box.h-total)/2;
     // Keep the text block anchored to the box center/bottom even on overflow.
     // Clipping still happens at the original box; never rewrite its geometry.
-    if(P.attr(element,'drawingShadow')==='true'){const source=P.ivar(element,'shadow','shadow')?.textContent||'',parts=source.split('|'),offset=parts[2]?.match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[0,0];ctx.shadowColor=P.color(parts[1]||'0 0 0 .333333');ctx.shadowBlur=Math.max(0,Number(parts[0])||0);ctx.shadowOffsetX=offset[0]||0;ctx.shadowOffsetY=-(offset[1]||0);}
+    shadow(ctx,element,k);
     ctx.textBaseline='alphabetic';
     for(const row of lines) {
-      let x=row.align==='center'?(box.w-row.width)/2:row.align==='right'?box.w-row.width:0;
-      const baseline=y+row.ascent;
-      for(const c of row.parts) {paintRun(ctx,c,x,baseline);x+=c.width;}
+      const x=row.align==='center'?(box.w-row.width)/2:row.align==='right'?box.w-row.width:0;
+      paintRow(ctx,row,x,y+row.ascent,box.w);
       y+=row.height;
     }ctx.restore();
   }
@@ -100,20 +118,23 @@
       const files=library.get(name) || [];
       if(!files.length && window.YebaeonResources) {const file=await window.YebaeonResources.media(P.attr(element,"source"));if(file)files.push(file);}
       const result=files.length===1?await media(files[0],element.tagName):null;
-      ctx.save();ctx.beginPath();ctx.rect(box.x,box.y,box.w,box.h);ctx.clip();
-      if(!result) {
+      if(!result) {ctx.save();ctx.beginPath();ctx.rect(box.x,box.y,box.w,box.h);ctx.clip();
         const reason=files.length>1?'같은 이름의 파일이 여러 개':files.length===1?'브라우저에서 열 수 없는 미디어':'미디어 연결 필요';warnings.push(`${reason}: ${name}`);
         ctx.fillStyle=isBackground?'#202a39':'rgba(37,49,65,.7)';ctx.fillRect(box.x,box.y,box.w,box.h);
         ctx.fillStyle='#99acc7';ctx.font='30px "Malgun Gothic", sans-serif';ctx.textBaseline='top';ctx.fillText(reason,box.x+25,box.y+25,Math.max(1,box.w-50));ctx.font='24px "Malgun Gothic", sans-serif';ctx.fillText(name,box.x+25,box.y+70,Math.max(1,box.w-50));
+        ctx.restore();
       } else {
         // scaleBehavior: 0=맞추기, 1=채우기, 3=늘이기(교회 PP6에서 확인). 뜻을 모르는 2는 채우기로 그린다.
         const behavior=P.attr(element,'scaleBehavior'),scale=behavior==='0'?Math.min(box.w/result.width,box.h/result.height):Math.max(box.w/result.width,box.h/result.height);
         const w=behavior==='3'?box.w:result.width*scale,h=behavior==='3'?box.h:result.height*scale;
-        ctx.globalAlpha=Math.max(0,Math.min(1,Number(P.attr(element,'opacity','1'))));
-        ctx.translate(box.x+box.w/2,box.y+box.h/2);ctx.rotate(Number(P.attr(element,'rotation','0'))*Math.PI/180);
-        ctx.scale(P.attr(element,'flippedHorizontally')==='true'?-1:1,P.attr(element,'flippedVertically')==='true'?-1:1);
-        ctx.drawImage(result.image,-w/2,-h/2,w,h);
-      }ctx.restore();
+        // 상자 크기 판에 둥근 모서리로 잘라 그림과 테두리를 그린 뒤, 돌리고 투명도·그림자를 얹는다.
+        const k=scaleOf(ctx),px=Math.min(4096/Math.max(box.w,box.h),k),plate=document.createElement('canvas');plate.width=Math.max(1,Math.round(box.w*px));plate.height=Math.max(1,Math.round(box.h*px));
+        const p=plate.getContext('2d'),radius=isBackground?0:Number(P.attr(element,'bezelRadius','0'))||0,line=isBackground?null:stroke(element);p.scale(px,px);shape(p,0,0,box.w,box.h,radius);p.clip();
+        p.save();p.translate(box.w/2,box.h/2);p.scale(P.attr(element,'flippedHorizontally')==='true'?-1:1,P.attr(element,'flippedVertically')==='true'?-1:1);p.drawImage(result.image,-w/2,-h/2,w,h);p.restore();
+        if(line){const half=Math.min(line.width,box.w,box.h)/2;p.strokeStyle=line.color;p.lineWidth=half*2;shape(p,half,half,box.w-half*2,box.h-half*2,Math.max(0,radius-half));p.stroke();}
+        ctx.save();ctx.globalAlpha=Math.max(0,Math.min(1,Number(P.attr(element,'opacity','1'))));if(!isBackground)shadow(ctx,element,k);
+        ctx.translate(box.x+box.w/2,box.y+box.h/2);ctx.rotate(Number(P.attr(element,'rotation','0'))*Math.PI/180);ctx.drawImage(plate,-box.w/2,-box.h/2,box.w,box.h);ctx.restore();
+      }
     }
     ctx.restore();return [...new Set(warnings)];
   }

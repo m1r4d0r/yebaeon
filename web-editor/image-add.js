@@ -73,8 +73,15 @@
  async function choose(files){if(!files.length)return;if(!E.ready()){E.status('문서를 연 뒤 이미지를 추가하세요.');return;}
   const read=await readFiles(files);if(!read.files.length){E.status(read.bad.map(b=>`${b.name}: ${b.reason}`).join(' · '));return;}
   ensureDialog();plan=makePlan(read);say(read.bad.length?`넣지 못하는 파일 ${read.bad.length}개는 건너뜁니다.`:'');lock(false);dialog.showModal();}
+ // 그림 한 장을 올리고 교회 Mac 경로를 받는다(배치 편집의 새 그림·자른 그림). beside가 있으면 그 그림 옆 경로.
+ async function upload(file,{name=file.name,beside=''}={}){if(!IMAGE.test(name)&&!TYPE.test(file.type))throw new Error('PNG·JPG·WebP·GIF·BMP 그림을 골라 주세요.');if(file.size>MAX)throw new Error('그림은 20MB 이하로 골라 주세요.');
+  name=String(name).normalize('NFC');const sha256=await digestOf(await file.arrayBuffer()),q=new URLSearchParams({hash:sha256});
+  if(!(await(await C.api('/media?'+q)).json()).assets.some(a=>a.sha256===sha256))await C.api('/media/'+sha256+'/content',{method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream','X-Yebaeon-SHA256':sha256},body:file});
+  const body=JSON.stringify({document:E.model().name,items:[{sha256,name,...beside?{beside}:{}}]});let result;
+  for(let attempt=0;;attempt++){try{result=await(await C.api('/media/paths',{method:'POST',headers:{'Content-Type':'application/json'},body})).json();break;}catch(e){if(e.code!=='media_path_busy'||attempt>=2)throw e;}}
+  const path=result.paths[0].path;window.YebaeonResources?.prime(path,file);return {path,url:fileURL(path)};}
  function start(){if(busy||!E.ready()||!C.needUser())return;input.value='';input.click();}
  input.onchange=()=>{const files=[...input.files];input.value='';choose(files).catch(error=>E.status(error.message));};
  $('imageAdd').onclick=start;
- window.YebaeonImageAdd={start,choose};
+ window.YebaeonImageAdd={start,choose,upload,plain,fileURL};
 })();

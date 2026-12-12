@@ -27,3 +27,9 @@ test('PP6 Cocoa tracking, negative leading and text stroke survive edits, split 
  P.setText(e,'A changed\nB');assert.equal(JSON.stringify(P.parseRTF(node.textContent).runs[0].style),JSON.stringify(original),'text-only edits preserve the visual format fingerprint');P.formatRange(e,0,1,{color:'#ff0000'});const after=P.parseRTF(node.textContent);for(const run of after.runs){assert.equal(run.style.tracking,-5);assert.equal(run.style.leading,-30);assert.equal(run.style.strokeWidth,-5);assert.equal(run.style.strokeColor,'rgb(0,0,0)');assert.equal(run.style.kerning,1);assert.match(run.style.paragraphControls,/pardeftab720/);}
  const split=P.parseRTF(P.runsRTF(P.sliceRuns(after.runs,2,after.text.length),after.emptyStyle));assert.equal(split.runs[0].style.strokeWidth,-5);assert.equal(split.runs[0].style.tracking,-5);
 });
+test('Justify alignment and partial strike-through round trip without touching unstruck runs',()=>{
+ const r=[{text:'양쪽 ',style:{...style,align:'justify'}},{text:'지운 글',style:{...style,align:'justify',strike:true}},{text:' 뒤',style:{...style,align:'justify'}}];
+ const raw=atob(P.runsRTF(r));assert.match(raw,/\\qj/);assert.match(raw,/\\strike1/);const parsed=P.parseRTF(P.runsRTF(r));assert.equal(parsed.runs.length,3);assert.equal(parsed.runs[0].style.align,'justify');assert.equal(parsed.runs[1].style.strike,true);assert.equal('strike' in parsed.runs[0].style,false);assert.equal('strike' in parsed.runs[2].style,false);
+ assert.doesNotMatch(atob(P.runsRTF(runs)),/\\strike/,'documents without strike keep their RTF unchanged');
+ const e=element();P.formatRange(e,0,2,{strike:true});let p=P.parseRTF(e.node.textContent);assert.equal(p.runs[0].style.strike,true);P.formatRange(e,0,2,{strike:false});p=P.parseRTF(e.node.textContent);assert.ok(p.runs.every(x=>!('strike' in x.style)));
+});

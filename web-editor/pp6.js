@@ -60,12 +60,12 @@
       const rgb = ['red','green','blue'].map(k => Number(part.match(new RegExp('\\\\'+k+'(\\d+)'))?.[1] || 0));
       if (/\\red/.test(part)) colors.push(`rgb(${rgb.join(',')})`);
     });
-    const defaults = {font:0, size:48, bold:false, italic:false, underline:false, color:1, align:'left', leading:0, tracking:0, kerning:null, strokeWidth:0, strokeColor:0, paragraphControls:''};
+    const defaults = {font:0, size:48, bold:false, italic:false, underline:false, color:1, align:'left', leading:0, tracking:0, kerning:null, strokeWidth:0, strokeColor:0, paragraphControls:'', strike:false};
     let state = {...defaults, skip:false, uc:1, cp:1252};
     const stack = [], runs = [], warnings = new Set();
     let bytes = [], fallback = 0, lastStyle = null;
     function currentStyle() { return {font:fonts[state.font] || 'Arial', size:state.size, bold:state.bold, italic:state.italic,
-      underline:state.underline, color:colors[state.color] || '#ffffff', align:state.align, leading:state.leading, tracking:state.tracking, kerning:state.kerning, strokeWidth:state.strokeWidth, strokeColor:state.strokeColor===0?'rgb(0,0,0)':colors[state.strokeColor]||'rgb(0,0,0)', paragraphControls:state.paragraphControls}; }
+      underline:state.underline, color:colors[state.color] || '#ffffff', align:state.align, leading:state.leading, tracking:state.tracking, kerning:state.kerning, strokeWidth:state.strokeWidth, strokeColor:state.strokeColor===0?'rgb(0,0,0)':colors[state.strokeColor]||'rgb(0,0,0)', paragraphControls:state.paragraphControls, ...(state.strike?{strike:true}:{})}; }
     function emit(text) {
       if (state.skip || !text) return;
       const style = currentStyle();
@@ -115,8 +115,9 @@
       else if(word==='i')state.italic=value!==0;
       else if(word==='ul')state.underline=value!==0;
       else if(word==='ulnone')state.underline=false;
+      else if(word==='strike'||word==='striked')state.strike=value!==0;
       else if(word==='cf')state.color=value;
-      else if(['ql','qc','qr','qj'].includes(word))state.align=({ql:'left',qc:'center',qr:'right',qj:'left'})[word];
+      else if(['ql','qc','qr','qj'].includes(word))state.align=({ql:'left',qc:'center',qr:'right',qj:'justify'})[word];
       else if(word==='slleading')state.leading=value/20;
       else if(word==='expnd')state.tracking=value/4;
       else if(word==='expndtw')state.tracking=value/20;
@@ -192,11 +193,11 @@
   function runsRTF(runs,fallback={font:'Arial',size:90,color:'#ffffff',align:'center'}){
     const values=runs.length?runs:[{text:'',style:fallback}],fonts=[...new Set(values.map(r=>r.style.font))],colors=[...new Set(values.flatMap(r=>[r.style.color,r.style.strokeColor||'#000000']))];
     const rgb=value=>{if(/^#[a-f\d]{6}$/i.test(value))return [1,3,5].map(i=>parseInt(value.slice(i,i+2),16));return value.match(/\d+/g)?.slice(0,3).map(Number)||[255,255,255];};
-    const head='{\\rtf1\\ansi\\ansicpg1252\\uc1{\\fonttbl'+fonts.map((f,i)=>`{\\f${i}\\fnil ${escapeRTF(f)};}`).join('')+'}{\\colortbl;'+colors.map(c=>{const [r,g,b]=rgb(c);return `\\red${r}\\green${g}\\blue${b};`;}).join('')+'}';
-    return btoa(head+values.map(({text,style:s})=>`\\pard\\${({left:'ql',center:'qc',right:'qr'})[s.align]||'ql'}\\slleading${Math.round((s.leading||0)*20)}${s.paragraphControls||''}\\expndtw${Math.round((s.tracking||0)*20)}${s.kerning==null?'':'\\kerning'+s.kerning}\\strokewidth${Math.round((s.strokeWidth||0)*20)}\\strokec${colors.indexOf(s.strokeColor||'#000000')+1}\\f${fonts.indexOf(s.font)}\\fs${Math.round(s.size*2)}\\cf${colors.indexOf(s.color)+1}\\b${s.bold?1:0}\\i${s.italic?1:0}\\ul${s.underline?1:0} ${escapeRTF(text)}`).join('')+'}');
+    const strike=values.some(r=>r.style.strike),head='{\\rtf1\\ansi\\ansicpg1252\\uc1{\\fonttbl'+fonts.map((f,i)=>`{\\f${i}\\fnil ${escapeRTF(f)};}`).join('')+'}{\\colortbl;'+colors.map(c=>{const [r,g,b]=rgb(c);return `\\red${r}\\green${g}\\blue${b};`;}).join('')+'}';
+    return btoa(head+values.map(({text,style:s})=>`\\pard\\${({left:'ql',center:'qc',right:'qr',justify:'qj'})[s.align]||'ql'}\\slleading${Math.round((s.leading||0)*20)}${s.paragraphControls||''}\\expndtw${Math.round((s.tracking||0)*20)}${s.kerning==null?'':'\\kerning'+s.kerning}\\strokewidth${Math.round((s.strokeWidth||0)*20)}\\strokec${colors.indexOf(s.strokeColor||'#000000')+1}\\f${fonts.indexOf(s.font)}\\fs${Math.round(s.size*2)}\\cf${colors.indexOf(s.color)+1}\\b${s.bold?1:0}\\i${s.italic?1:0}\\ul${s.underline?1:0}${strike?'\\strike'+(s.strike?1:0):''} ${escapeRTF(text)}`).join('')+'}');
   }
   function setRuns(element,runs,fallback){textNode(element).textContent=runsRTF(runs,fallback);}
-  function formatRange(element,start,end,patch){const parsed=parseRTF(textNode(element).textContent);start=Math.max(0,start);end=Math.min(parsed.text.length,end);if(end<=start){start=0;end=parsed.text.length;}const middle=sliceRuns(parsed.runs,start,end).map(r=>({text:r.text,style:{...r.style,...patch}}));setRuns(element,[...sliceRuns(parsed.runs,0,start),...middle,...sliceRuns(parsed.runs,end,parsed.text.length)],{...parsed.emptyStyle,...patch});}
+  function formatRange(element,start,end,patch){const parsed=parseRTF(textNode(element).textContent);start=Math.max(0,start);end=Math.min(parsed.text.length,end);if(end<=start){start=0;end=parsed.text.length;}const clean=style=>{const {strike,...rest}=style;return strike?style:rest;},middle=sliceRuns(parsed.runs,start,end).map(r=>({text:r.text,style:clean({...r.style,...patch})}));setRuns(element,[...sliceRuns(parsed.runs,0,start),...middle,...sliceRuns(parsed.runs,end,parsed.text.length)],clean({...parsed.emptyStyle,...patch}));}
   function setRect(element,box){const node=ivar(element,'RVRect3D','position');if(!node)throw new Error('위치 정보가 없는 요소입니다.');const numbers=node.textContent.match(/-?\d+(?:\.\d+)?/g)?.map(Number)||[];numbers[0]=box.x;numbers[1]=box.y;numbers[3]=box.w;numbers[4]=box.h;node.textContent='{'+numbers.join(' ')+'}';}
   function refreshIDs(node) {
     const map=new Map();
