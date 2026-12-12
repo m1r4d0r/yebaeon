@@ -26,6 +26,7 @@ jobs:
         id: browser-setup
       - run: node tests/browser/studio.cjs
       - run: node tests/browser/library-management.cjs
+      - run: node tests/browser/history-restore.cjs
       - run: node tests/browser/library-bins.cjs
       - run: node tests/browser/responsive.cjs
       - run: node tests/browser/bulletin.cjs
