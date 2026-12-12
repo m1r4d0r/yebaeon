@@ -49,6 +49,13 @@ export default async function convert({ xml, doc }) {
 
 - `그림`은 새로 넣을 그림이 있을 때만. 경로는 `Images/`·`ImportedImages/`·`YebaeOn/` 아래여야 한다. `바이트` 대신 작업 폴더 기준 `파일` 경로를 줘도 된다.
 - 시험용 예시: [`examples/표시-넣기.mjs`](examples/표시-넣기.mjs)(문서 notes 끝에 ✓ 한 글자). 틀 검사용이며 운영에는 쓰지 않는다.
+- 살피기용: [`examples/cue-살피기.mjs`](examples/cue-살피기.mjs)는 문서를 바꾸지 않고, cue가 걸린 문서를 `건너뜀.tsv`에 장 번호·cue 종류·이름과 함께 적는다. `확인`에만 쓴다.
+- 무대 cue: [`examples/무대-cue-넣기.mjs`](examples/무대-cue-넣기.mjs)는 첫 장에 무대 화면 레이아웃 cue를 하나 넣는다. 작업 폴더의 `변환.mjs`에서 레이아웃을 정한다.
+  ```js
+  import { stageCue } from '../../examples/무대-cue-넣기.mjs';
+  export default stageCue({ layoutName: '설교', layoutIndex: 1, layoutUUID: '교회 PP6의 레이아웃 UUID' });
+  ```
+  첫 장에 같은 레이아웃이 있으면 그대로, 첫 장에 다른 레이아웃이 있거나 뒷장에만 무대 cue가 있으면 건너뜀으로 센다. 레이아웃 UUID는 기존 문서의 `RVStageDisplayCue`에서 `cue-살피기.mjs`로 찾는다.
 
 ## 1. 확인
 

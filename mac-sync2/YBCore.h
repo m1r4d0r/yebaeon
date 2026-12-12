@@ -2,6 +2,9 @@
 #import <sys/types.h>
 
 FOUNDATION_EXPORT void YBRequire(BOOL condition, NSString *message);
+// 서버에 닿지 못한 실패(연결 안 됨·응답 시간 초과)만 이 이름으로 던진다. 다시 시도해 볼 만한 실패는 이것뿐이다.
+FOUNDATION_EXPORT NSString *const YBNetworkException;
+FOUNDATION_EXPORT BOOL YBIsNetworkFailure(NSException *exception);
 FOUNDATION_EXPORT NSString *YBHash(NSData *data);
 FOUNDATION_EXPORT NSString *YBPath(NSString *path);
 // PP6 글상자 RTF(base64)를 글자와 서식 목록으로. RTF를 쓰는 방식(예: \uc1)만 다른 두 값은 같은 글이 된다.

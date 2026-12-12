@@ -13,6 +13,11 @@ static const NSUInteger YBMax = 25 * 1024 * 1024;
 void YBRequire(BOOL ok, NSString *message) {
     if (!ok) @throw [NSException exceptionWithName:@"YebaeOn" reason:message userInfo:nil];
 }
+NSString *const YBNetworkException = @"YebaeOnNetwork";
+static void YBRequireNetwork(BOOL ok, NSString *message) {
+    if (!ok) @throw [NSException exceptionWithName:YBNetworkException reason:message userInfo:nil];
+}
+BOOL YBIsNetworkFailure(NSException *exception) { return [exception.name isEqual:YBNetworkException]; }
 static NSString *YBSystem(NSString *operation) {
     return [NSString stringWithFormat:@"%@: %s", operation, strerror(errno)];
 }
@@ -276,9 +281,9 @@ static NSString *Query(NSString *value) {
     NSURLSessionDataTask *task=[session dataTaskWithRequest:request]; [self.router add:transfer task:task]; [task resume];
     BOOL timedOut=dispatch_semaphore_wait(transfer.done,dispatch_time(DISPATCH_TIME_NOW,(int64_t)((timeout+5)*NSEC_PER_SEC)))!=0;
     if(timedOut)[task cancel];
-    YBRequire(!timedOut,@"서버 응답 시간이 초과됐습니다. 다시 비교한 후 시도해 주세요.");
+    YBRequireNetwork(!timedOut,@"서버 응답 시간이 초과됐습니다. 다시 비교한 후 시도해 주세요.");
     YBRequire(!transfer.rejected,@"서버 응답이 너무 크거나 올바르지 않습니다.");
-    YBRequire(!transfer.error,@"서버에 연결하지 못했습니다. 인터넷과 서버 주소를 확인해 주세요.");
+    YBRequireNetwork(!transfer.error,@"서버에 연결하지 못했습니다. 인터넷과 서버 주소를 확인해 주세요.");
     NSInteger status=transfer.response.statusCode;
     if(status<200 || status>=300) {
         id json=[NSJSONSerialization JSONObjectWithData:transfer.data options:0 error:NULL];
