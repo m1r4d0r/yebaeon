@@ -109,6 +109,34 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         rows = [engine compare];
         Check([RowNamed(rows, @"1부 예배")[@"status"] isEqual:@"same"], @"same after apply");
 
+        // 4-1. 멈춘 적용을 마무리할 수 없음(그 사이 PP6가 재생목록을 다시 씀): PP6가 켜져 있으면 기다리고, 꺼져 있으면 치우고 다시 비교한다.
+        NSString *stuckStage = [profile stringByAppendingPathComponent:@"stage/stuck"];
+        Check([NSFileManager.defaultManager createDirectoryAtPath:stuckStage withIntermediateDirectories:YES attributes:nil error:NULL], @"stuck stage");
+        NSData *stuckAfter = Playlist(docs, @[@[@"C-1", @"첫화면"]]), *playlistBeforeStuck = YBReadPlaylist(playlistURL);
+        Check([Doc(@"기도 웹 수정") writeToFile:[stuckStage stringByAppendingPathComponent:@"0.pro6"] atomically:YES] && [stuckAfter writeToFile:[stuckStage stringByAppendingPathComponent:@"after.pro6pl"] atomically:YES], @"stuck stage files");
+        NSDictionary *stuck = @{@"id": @"stuck", @"status": @"prepared", @"root": engine.root, @"playlist": playlistURL.path, @"moves": @[], @"trash": @[], @"images": @[],
+                                @"documents": @[@{@"path": @"1부기도.pro6", @"staged": @"0.pro6", @"sha": YBHash(Doc(@"기도 웹 수정")), @"version": prayerV2[@"version"]}],
+                                @"afterStaged": @"after.pro6pl", @"afterSha": YBHash(stuckAfter), @"beforeSha": [@"" stringByPaddingToLength:64 withString:@"0" startingAtIndex:0], @"applied": @[@"1부 예배"]};
+        Check([[NSJSONSerialization dataWithJSONObject:stuck options:0 error:NULL] writeToFile:journalFile atomically:YES], @"stuck journal");
+        engine.presenterRunning = ^BOOL { return YES; }; BOOL stuckWaits = NO;
+        @try { [engine finishInterruptedApply]; } @catch (NSException *e) { stuckWaits = YES; }
+        Check(stuckWaits && [NSFileManager.defaultManager fileExistsAtPath:journalFile], @"a stuck apply waits while PP6 is running");
+        engine.presenterRunning = ^BOOL { return NO; };
+        NSString *cleared = [engine finishInterruptedApply];
+        Check([cleared containsString:@"치우고 다시 비교"] && [cleared containsString:@"재생목록 파일이 바뀌었습니다"] && [engine.notice isEqual:cleared], @"a stuck apply is set aside with its reason");
+        NSString *stuckBackup = [profile stringByAppendingPathComponent:@"backups/stuck"];
+        Check(![NSFileManager.defaultManager fileExistsAtPath:journalFile] && ![NSFileManager.defaultManager fileExistsAtPath:stuckStage], @"stuck journal and stage leave the profile");
+        Check([NSFileManager.defaultManager fileExistsAtPath:[stuckBackup stringByAppendingPathComponent:@"interrupted-journal.json"]] && [NSFileManager.defaultManager fileExistsAtPath:[stuckBackup stringByAppendingPathComponent:@"stage/after.pro6pl"]], @"stuck journal kept in its backup folder");
+        Check([YBReadPlaylist(playlistURL) isEqual:playlistBeforeStuck], @"set-aside apply leaves the playlist alone");
+        engine.notice = nil;
+        rows = [engine compare];
+        Check([RowNamed(rows, @"1부 예배")[@"status"] isEqual:@"same"] && engine.notice == nil, @"compare runs normally after setting aside");
+        // 폴더 설정이 바뀐 뒤의 멈춘 적용도 치운다. 다른 폴더의 영수증은 건드리지 않는다.
+        Check([[NSJSONSerialization dataWithJSONObject:@{@"id": @"elsewhere", @"status": @"prepared", @"root": @"/Users/elsewhere/ProPresenter6", @"playlist": playlistURL.path, @"documents": @[]} options:0 error:NULL] writeToFile:journalFile atomically:YES], @"other-folder journal");
+        rows = [engine compare];
+        Check(![NSFileManager.defaultManager fileExistsAtPath:journalFile] && [engine.notice containsString:@"폴더가 지금 설정과 다릅니다"] && [RowNamed(rows, @"1부 예배")[@"status"] isEqual:@"same"], @"other-folder journal is set aside and compare goes on");
+        engine.notice = nil;
+
         // 5. Mac에서만 찬양 가사를 고침: 서버는 그대로이므로 건드리지 않는다(올리기는 2차).
         Check([Doc(@"찬양 1 Mac 수정") writeToFile:[docs stringByAppendingPathComponent:@"오 신실하신 주.pro6".decomposedStringWithCanonicalMapping] atomically:YES], @"mac edit");
         rows = [engine compare]; n1 = RowNamed(rows, @"1부 예배");
@@ -231,6 +259,28 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         NSArray *macCopies = [songRevisions filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"sha256 == %@ AND reason == 'both-changed'", YBHash(Doc(@"찬양 1 교회 수정"))]];
         Check([result[@"revisions"] integerValue] == 1 && songRevisions.count == 2 && macCopies.count == 1, @"Mac copy kept on the server");
         Check([[NSData dataWithContentsOfFile:Local(@"오 신실하신 주")] isEqual:Doc(@"찬양 1 웹 다시")], @"server copy applied");
+
+        // 12-1. 양쪽 수정을 사람이 고름: Mac 것 올리기. 서버에 Mac 바이트가 새 버전으로 올라가고 Mac 파일은 그대로다. 받을 것이 없어진 줄은 뺀다.
+        Check([Doc(@"찬양 1 교회 고름") writeToFile:Local(@"오 신실하신 주") atomically:YES], @"mac edit song again");
+        [web upload:Doc(@"찬양 1 웹 고름") path:@"오 신실하신 주.pro6" previous:Meta(@"오 신실하신 주.pro6")];
+        rows = [engine compare]; n1 = RowNamed(rows, @"1부 예배");
+        Check([n1[@"macChangedReasons"][@"오 신실하신 주.pro6"] isEqual:@"both-changed"], @"both-sides change to choose");
+        result = [engine syncRows:@[n1] forced:nil automatic:NO choices:@{@"오 신실하신 주.pro6": @"mac"}];
+        Check([result[@"chosen"][@"mac"] isEqual:@[@"오 신실하신 주.pro6"]] && [result[@"chosen"][@"emptied"] isEqual:@[@"1부 예배"]] && result[@"apply"] == nil, @"Mac choice uploads and receives nothing");
+        Check([[NSData dataWithContentsOfFile:Local(@"오 신실하신 주")] isEqual:Doc(@"찬양 1 교회 고름")] && [Meta(@"오 신실하신 주.pro6")[@"sha256"] isEqual:YBHash(Doc(@"찬양 1 교회 고름"))], @"server holds the chosen Mac copy");
+        Check([RowNamed([engine compare], @"1부 예배")[@"status"] isEqual:@"same"], @"same after choosing the Mac copy");
+        // 12-2. 이번에 건너뛰기: 받지도 올리지도 않는다. 다음 비교에서 다시 묻는다.
+        Check([Doc(@"찬양 1 교회 건너뜀") writeToFile:Local(@"오 신실하신 주") atomically:YES], @"mac edit song to skip");
+        NSDictionary *skippedServer = [web upload:Doc(@"찬양 1 웹 건너뜀") path:@"오 신실하신 주.pro6" previous:Meta(@"오 신실하신 주.pro6")];
+        rows = [engine compare]; n1 = RowNamed(rows, @"1부 예배");
+        result = [engine syncRows:@[n1] forced:nil automatic:NO choices:@{@"오 신실하신 주.pro6": @"skip"}];
+        Check([result[@"chosen"][@"skipped"] isEqual:@[@"오 신실하신 주.pro6"]] && [[NSData dataWithContentsOfFile:Local(@"오 신실하신 주")] isEqual:Doc(@"찬양 1 교회 건너뜀")] && [Meta(@"오 신실하신 주.pro6")[@"version"] isEqual:skippedServer[@"version"]], @"skip leaves both sides alone");
+        rows = [engine compare]; n1 = RowNamed(rows, @"1부 예배");
+        Check([n1[@"macChangedReasons"][@"오 신실하신 주.pro6"] isEqual:@"both-changed"], @"skipped document is asked again next time");
+        // 12-3. 서버 것 받기는 고르지 않은 것과 같다. 다음 검사를 위해 같음으로 되돌린다.
+        result = [engine syncRows:@[n1] forced:nil automatic:NO choices:@{@"오 신실하신 주.pro6": @"server"}];
+        Check([[NSData dataWithContentsOfFile:Local(@"오 신실하신 주")] isEqual:Doc(@"찬양 1 웹 건너뜀")] && [result[@"apply"][@"revisions"] integerValue] == 1, @"server choice receives and keeps the Mac copy");
+        Check([RowNamed([engine compare], @"1부 예배")[@"status"] isEqual:@"same"], @"same after the choice tests");
 
         // 13. 받아 덮을 때 Mac의 사용일·사용 횟수는 유지한다. 사용일만 다른 Mac 파일은 백업·보관본 대상이 아니다.
         [web upload:Doc(@"첫화면 웹") path:@"첫화면.pro6" previous:first];

@@ -40,6 +40,8 @@ static const NSTimeInterval kResidentInterval = 15 * 60;
 // PP6를 닫으면 적용: 예약할 때 고른 예배 줄(RowID)과 강제 동작. PP6 종료 뒤 올리기·비교가 끝나면 그때 줄로 다시 맞춰 적용한다.
 // 설정에 남겨 두어 Sync를 다시 켜거나 Mac을 껐다 켜도 이어진다(storeQuitKeys:forced:).
 @property(nonatomic) NSArray *quitKeys, *quitForced;
+// 예약할 때 고른 양쪽 수정 문서 처리: {choice: "server"|"mac"|"skip", paths:[경로…]}. 예약과 함께 설정에 남는다.
+@property(nonatomic) NSDictionary *quitConflict;
 // 정리 창: 전체 확인과 비교가 만든 목록. 아무도 안 눌러도 아무 일도 생기지 않는다.
 @property(nonatomic) NSWindow *organizer;
 @property(nonatomic) NSTableView *organizerTable;
@@ -373,7 +375,10 @@ static NSButton *Button(NSString *title, NSRect frame, id target, SEL action) {
     self.work = dispatch_queue_create("org.yebaeon.sync2", DISPATCH_QUEUE_SERIAL);
     self.rows = [NSMutableArray array]; self.reservations = [NSMutableArray array];
     NSDictionary *savedQuit = [NSUserDefaults.standardUserDefaults dictionaryForKey:kQuitApplyKey];
-    if ([savedQuit[@"keys"] isKindOfClass:NSArray.class]) { self.quitKeys = savedQuit[@"keys"]; self.quitForced = [savedQuit[@"forced"] isKindOfClass:NSArray.class] ? savedQuit[@"forced"] : @[]; }
+    if ([savedQuit[@"keys"] isKindOfClass:NSArray.class]) {
+        self.quitKeys = savedQuit[@"keys"]; self.quitForced = [savedQuit[@"forced"] isKindOfClass:NSArray.class] ? savedQuit[@"forced"] : @[];
+        self.quitConflict = [savedQuit[@"conflict"] isKindOfClass:NSDictionary.class] ? savedQuit[@"conflict"] : nil;
+    }
     [self buildMenu]; [self buildWindow]; [self buildStatusItem];
     [self.window makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
 #ifdef YB2_MANUAL_CAPTURE
@@ -422,6 +427,8 @@ static NSButton *Button(NSString *title, NSRect frame, id target, SEL action) {
         }
         if ([error.reason hasPrefix:@"HTTP 401"]) { dispatch_async(dispatch_get_main_queue(), ^{ [self handleLoginRequired]; }); return; }
         if ([error.reason hasPrefix:@"HTTP "]) { dispatch_async(dispatch_get_main_queue(), ^{ self.statusLabel.stringValue = error.reason; }); return; }
+        // 서버에 닿지 못한 것만 기다렸다 다시 한다. Mac 파일·폴더 문제는 기다려도 그대로이므로 바로 알린다.
+        if (!YBIsNetworkFailure(error)) { dispatch_async(dispatch_get_main_queue(), ^{ self.statusLabel.stringValue = error.reason ?: @"비교하지 못했습니다."; [self alert:@"비교하지 못함" text:error.reason]; }); return; }
         // 켜자마자 연결하고, 네트워크가 없으면 15초마다 다시 시도한다(최대 5분).
         NSArray *delays = [@"15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15 15" componentsSeparatedByString:@" "];
         if (self.startupAttempt >= delays.count) { dispatch_async(dispatch_get_main_queue(), ^{ self.statusLabel.stringValue = [@"서버에 연결하지 못했습니다. 인터넷 연결 뒤 ‘다시 비교’를 눌러 주세요. " stringByAppendingString:error.reason]; }); return; }
@@ -482,7 +489,9 @@ static BOOL IsPresenter(NSRunningApplication *app) {
     [self runCycleForce:YES upload:self.resident completion:^(NSException *error) {
         if (!error) [NSUserDefaults.standardUserDefaults setBool:NO forKey:kQuitPendingKey];
         if (!self.quitKeys) return;
-        if (error) { [self performSelector:@selector(afterPresenterQuit) withObject:nil afterDelay:60]; return; }   // 비교하지 못했다(네트워크 등): 1분 뒤 다시
+        if (error && YBIsNetworkFailure(error)) { [self performSelector:@selector(afterPresenterQuit) withObject:nil afterDelay:60]; return; }   // 서버에 닿지 못했다: 1분 뒤 다시
+        // 그 밖의 실패는 다시 해도 같다. 예약은 남겨 두고 알린다. 다음에 켤 때나 PP6를 다시 닫을 때 이어서 한다.
+        if (error) { [self alert:@"예약한 적용을 하지 못함" text:[@"비교하지 못했습니다. 예약은 남겨 두었습니다.\n" stringByAppendingString:error.reason ?: @""]]; return; }
         [self runQuitApply];
     }];
 }
@@ -583,6 +592,10 @@ static NSString *Summary(NSDictionary *result) {
     NSDictionary *upload = result[@"upload"], *apply = result[@"apply"], *created = result[@"created"], *forced = result[@"forced"];
     if ([forced[@"done"] count]) [text appendFormat:@"강제 동작: %@\n", [forced[@"done"] componentsJoinedByString:@", "]];
     for (NSString *label in forced[@"failed"]) [text appendFormat:@"강제 동작 실패 · %@: %@\n", label, forced[@"failed"][label]];
+    NSDictionary *chosen = result[@"chosen"];
+    if ([chosen[@"mac"] count]) [text appendFormat:@"Mac 것 올림(양쪽 수정): %@\n", [chosen[@"mac"] componentsJoinedByString:@", "]];
+    for (NSString *path in chosen[@"macFailed"]) [text appendFormat:@"Mac 것 올리기 실패(Mac 파일은 그대로) · %@: %@\n", path, chosen[@"macFailed"][path]];
+    if ([chosen[@"skipped"] count]) [text appendFormat:@"이번에 건너뜀(양쪽 수정, 다음 [적용] 때 다시 물음): %@\n", [chosen[@"skipped"] componentsJoinedByString:@", "]];
     if ([result[@"deferred"] count]) [text appendFormat:@"강제 동작과 겹쳐 이번에 하지 않음(다시 비교한 뒤 남은 것만 보임): %@\n", [result[@"deferred"] componentsJoinedByString:@", "]];
     if ([created[@"created"] count]) [text appendFormat:@"새 문서 올림: %@\n", [created[@"created"] componentsJoinedByString:@", "]];
     if ([created[@"renamed"] count]) { NSMutableArray *names = [NSMutableArray array]; for (NSDictionary *item in created[@"renamed"]) [names addObject:[NSString stringWithFormat:@"%@ → %@", [item[@"from"] stringByDeletingPathExtension], [item[@"to"] stringByDeletingPathExtension]]]; [text appendFormat:@"Mac에서 바꾼 이름 서버에 반영: %@\n", [names componentsJoinedByString:@", "]]; }
@@ -629,6 +642,7 @@ static NSString *Summary(NSDictionary *result) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!error) self.lastCycleAt = NSDate.date;
             self.lastError = error.reason;
+            [self takeEngineNotice];
             if (error) [self note:[@"확인 실패 · " stringByAppendingString:error.reason ?: @""]];
             self.busy = NO;
             if (rows) [self showRows:rows];
@@ -649,12 +663,38 @@ static NSString *Summary(NSDictionary *result) {
     }];
 }
 // 예약을 바꾸고 설정에도 남긴다(nil이면 지움). 강제 동작은 설정에 쓸 수 있는 칸만 남긴다(줄은 적용 때 다시 맞춘다).
-- (void)storeQuitKeys:(NSArray *)keys forced:(NSArray *)forced {
+- (void)storeQuitKeys:(NSArray *)keys forced:(NSArray *)forced { [self storeQuitKeys:keys forced:forced conflict:nil]; }
+- (void)storeQuitKeys:(NSArray *)keys forced:(NSArray *)forced conflict:(NSDictionary *)conflict {
     NSMutableArray *plain = [NSMutableArray array];
     for (NSDictionary *item in forced ?: @[]) { NSMutableDictionary *kept = [NSMutableDictionary dictionary]; for (NSString *key in @[@"kind", @"key", @"path", @"action", @"label", @"fromServer"]) if ([item[key] isKindOfClass:NSString.class] || [item[key] isKindOfClass:NSNumber.class]) kept[key] = item[key]; [plain addObject:kept]; }
-    self.quitKeys = keys; self.quitForced = keys ? plain : nil;
-    if (keys) [NSUserDefaults.standardUserDefaults setObject:@{@"keys": keys, @"forced": plain} forKey:kQuitApplyKey];
+    self.quitKeys = keys; self.quitForced = keys ? plain : nil; self.quitConflict = keys ? conflict : nil;
+    NSMutableDictionary *saved = [@{@"keys": keys ?: @[], @"forced": plain} mutableCopy];
+    if (conflict) saved[@"conflict"] = conflict;
+    if (keys) [NSUserDefaults.standardUserDefaults setObject:saved forKey:kQuitApplyKey];
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:kQuitApplyKey];
+}
+// 고른 줄에서 양쪽 다 고친 문서(영수증 이후 Mac과 서버가 모두 바뀜). 이력 없는 문서는 정리 창이 맡으므로 넣지 않는다.
+static NSArray *BothChangedPaths(NSArray *rows) {
+    NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
+    for (NSDictionary *row in rows) for (NSString *path in row[@"macChangedDocuments"]) if ([row[@"macChangedReasons"][path] isEqual:@"both-changed"]) [paths addObject:path];
+    return paths.array;
+}
+// 양쪽 다 고친 문서를 한 번에 묻는다. 반환: "server" | "mac" | "skip"
+- (NSString *)askBothChanged:(NSArray *)paths later:(BOOL)later {
+    NSMutableString *list = [NSMutableString string];
+    for (NSUInteger i = 0; i < paths.count && i < 15; i++) [list appendFormat:@"· %@\n", [paths[i] stringByDeletingPathExtension]];
+    if (paths.count > 15) [list appendFormat:@"외 %lu개\n", (unsigned long)(paths.count - 15)];
+    NSAlert *ask = [NSAlert new];
+    ask.messageText = [NSString stringWithFormat:@"Mac과 서버에서 모두 고친 문서 %lu개", (unsigned long)paths.count];
+    ask.informativeText = [NSString stringWithFormat:@"지난번 받은 뒤 이 문서들은 이 Mac에서도, 서버에서도 고쳐졌습니다.\n\n%@\n서버 것 받기: Mac 것은 백업 폴더와 서버 보관본에 남깁니다.\nMac 것 올리기: Mac 것을 서버 새 버전으로 올리고 이 Mac 파일은 그대로 둡니다.\n건너뛰기: 이번에는 둘 다 그대로 두고 다음 [적용] 때 다시 묻습니다.%@", list, later ? @"\n\nPP6를 닫으면 고른 대로 합니다." : @""];
+    [ask addButtonWithTitle:@"서버 것 받기 (Mac 것은 보관)"]; [ask addButtonWithTitle:@"Mac 것 올리기"]; [ask addButtonWithTitle:@"이 문서들은 이번에 건너뛰기"];
+    NSModalResponse answer = [ask runModal];
+    return answer == NSAlertFirstButtonReturn ? @"server" : answer == NSAlertSecondButtonReturn ? @"mac" : @"skip";
+}
+static NSDictionary *ChoicesFor(NSArray *paths, NSString *choice) {
+    NSMutableDictionary *choices = [NSMutableDictionary dictionary];
+    for (NSString *path in paths) choices[path] = choice;
+    return choices;
 }
 // 줄을 가리키는 이름. 문서 정리 줄처럼 예배 key가 없는 줄은 이름으로.
 static NSString *RowID(NSDictionary *row) { return row[@"key"] ?: row[@"name"] ?: @""; }
@@ -711,14 +751,16 @@ static NSString *OrganizerNote(NSArray *organizerOnly) {
         }
         return;
     }
-    if (later) { [self reserveQuitApply:selected forced:[self.reservations copy]]; return; }
+    NSArray *bothChanged = BothChangedPaths(selected);
+    NSString *choice = bothChanged.count ? [self askBothChanged:bothChanged later:later] : nil;
+    if (later) { [self reserveQuitApply:selected forced:[self.reservations copy] conflict:choice ? @{@"choice": choice, @"paths": bothChanged} : nil]; return; }
     [self.reservations removeAllObjects]; [self refreshReservations];
-    [self runApply:selected forced:forced note:organizerNote reserved:NO];
+    [self runApply:selected forced:forced choices:choice ? ChoicesFor(bothChanged, choice) : nil note:organizerNote reserved:NO];
 }
 // PP6가 켜져 있다: 지금은 Mac에 없던 문서·그림만 넣고(PP6가 열어 둔 파일·재생목록은 건드리지 않음) 나머지는 PP6를 닫으면 적용한다.
-- (void)reserveQuitApply:(NSArray *)selected forced:(NSArray *)forced {
+- (void)reserveQuitApply:(NSArray *)selected forced:(NSArray *)forced conflict:(NSDictionary *)conflict {
     NSMutableArray *keys = [NSMutableArray array]; for (NSDictionary *row in selected) [keys addObject:RowID(row)];
-    [self storeQuitKeys:keys forced:forced];
+    [self storeQuitKeys:keys forced:forced conflict:conflict];
     [self.reservations removeAllObjects]; [self refreshReservations];
     self.busy = YES; self.statusLabel.stringValue = @"PP6가 켜져 있어 새 문서·그림만 넣는 중";
     dispatch_async(self.work, ^{
@@ -747,20 +789,30 @@ static NSString *OrganizerNote(NSArray *organizerOnly) {
     if (YBPresenterRunning()) { self.statusLabel.stringValue = @"PP6가 다시 켜져 예약한 적용을 다음 종료 때로 미룹니다"; return; }
     NSMutableArray *organizerOnly = [NSMutableArray array], *skipped = [NSMutableArray array];
     NSArray *selected = [self rowsToApply:[NSSet setWithArray:self.quitKeys] organizerOnly:organizerOnly], *forced = [self resolveForced:self.quitForced skipped:skipped];
+    NSDictionary *conflict = self.quitConflict;
     [self storeQuitKeys:nil forced:nil]; [self refreshApplyButton]; [self refreshStatusItem];
     NSMutableString *note = [NSMutableString stringWithString:OrganizerNote(organizerOnly) ?: @""];
     if (skipped.count) [note appendFormat:@"%@그 사이 할 수 없게 된 강제 동작: %@", note.length ? @"\n" : @"", [skipped componentsJoinedByString:@", "]];
+    // 예약할 때 물은 문서는 고른 대로 한다. 예약 뒤(예배 중 등)에 새로 양쪽 수정이 된 문서는 묻지 않았으므로 이번에 건너뛰고 다음 [적용] 때 묻는다.
+    NSMutableDictionary *choices = [NSMutableDictionary dictionary]; NSMutableArray *unasked = [NSMutableArray array];
+    NSArray *asked = [conflict[@"paths"] isKindOfClass:NSArray.class] ? conflict[@"paths"] : @[];
+    for (NSString *path in BothChangedPaths(selected)) {
+        if ([asked containsObject:path] && [conflict[@"choice"] isKindOfClass:NSString.class]) choices[path] = conflict[@"choice"];
+        else { choices[path] = @"skip"; [unasked addObject:[path stringByDeletingPathExtension]]; }
+    }
+    if (unasked.count) [note appendFormat:@"%@예약 뒤에 Mac과 서버에서 모두 고쳐져 이번에 건너뜀(다음 [적용] 때 물음): %@", note.length ? @"\n" : @"", [unasked componentsJoinedByString:@", "]];
     if (!selected.count && !forced.count) { [self note:[@"PP6 종료 · 예약한 적용: 그 사이 모두 같아져 할 것이 없음 " stringByAppendingString:note]]; self.statusLabel.stringValue = @"예약한 적용: 할 것이 없었습니다"; return; }
-    [self runApply:selected forced:forced note:note.length ? note : nil reserved:YES];
+    [self runApply:selected forced:forced choices:choices note:note.length ? note : nil reserved:YES];
 }
 // 적용을 돌리고 결과를 알린다. 예약한 적용(PP6 종료 뒤, 사람이 없을 수 있음)은 실패했을 때만 창을 띄우고 나머지는 기록·상태 줄로.
-- (void)runApply:(NSArray *)selected forced:(NSArray *)forced note:(NSString *)organizerNote reserved:(BOOL)reserved {
+- (void)runApply:(NSArray *)selected forced:(NSArray *)forced choices:(NSDictionary *)choices note:(NSString *)organizerNote reserved:(BOOL)reserved {
     self.busy = YES; self.statusLabel.stringValue = reserved ? @"PP6 종료 · 예약한 적용 중" : @"적용 중";
     dispatch_async(self.work, ^{
         NSDictionary *result = nil; NSException *error = nil;
-        @try { result = [self.engine syncRows:selected forced:forced automatic:NO]; } @catch (NSException *e) { error = e; }
+        @try { result = [self.engine syncRows:selected forced:forced automatic:NO choices:choices]; } @catch (NSException *e) { error = e; }
         dispatch_async(dispatch_get_main_queue(), ^{
             self.busy = NO;
+            [self takeEngineNotice];
             if (error) { [self note:[@"적용 실패 · " stringByAppendingString:error.reason ?: @""]]; [self alert:reserved ? @"예약한 적용을 하지 못함" : @"적용하지 못함" text:error.reason]; [self compareNow:nil]; return; }
             NSString *text = Summary(result);
             [self countBackups];
@@ -1632,6 +1684,13 @@ static NSString *Bytes(unsigned long long bytes) { return [NSByteCountFormatter 
     });
 }
 
+// 엔진이 남긴 알림(치운 적용 등)을 기록 줄로 옮긴다.
+- (void)takeEngineNotice {
+    NSString *notice = self.engine.notice;
+    if (!notice.length) return;
+    self.engine.notice = nil;
+    [self note:notice];
+}
 - (void)note:(NSString *)text {
     if (!text.length) return;
     if (!self.recentLog) self.recentLog = [NSMutableArray array];

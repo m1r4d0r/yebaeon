@@ -8,10 +8,12 @@
 // - 서버가 정본이다. "서버가 바뀌었나"는 서버 노드 sha와 문서 버전·sha로 판단하고, "Mac이 바뀌었나"는 영수증과 지금 파일로 판단한다.
 // - 단위는 예배(노드)다. 재생목록 파일 전체 기준은 없다. 다른 노드의 바이트는 건드리지 않는다.
 // - 서버에 원본이 없는 참조(장부 이름만 있는 곡)는 적용을 막지 않는다. Mac은 자기 파일을 그대로 쓴다.
-// - 양쪽이 바뀐 문서·순서는 서버 것을 적용하고 Mac 것은 백업 폴더에 남긴다. 사람에게 고르게 하지 않는다.
+// - 양쪽이 바뀐 문서는 [적용] 때 사람이 한 번 고른다(서버 것 받기 · Mac 것 올리기 · 이번에 건너뛰기). 서버 것을 받으면 Mac 것은
+//   백업 폴더와 서버 보관본에 남긴다. 양쪽이 바뀐 순서는 서버 것을 적용하고 Mac 것을 같은 곳에 남긴다.
 // - Mac 파일을 바꾸는 일(받기·휴지통·이름 바꾸기·노드 빼기)은 apply로만 한다. 상주 확인은 비교해 보여 주기까지만 한다.
 // - 없어진 것을 보고 추측해서 지우지 않는다. 서버 일지의 trashed·renamed와 서버 휴지통 상태만 따른다.
-// - 실패는 항목(예배)별로 남기고 나머지는 계속한다. 전역 잠금은 없다. 중단된 적용은 다음 실행에서 끝까지 마무리한다.
+// - 실패는 항목(예배)별로 남기고 나머지는 계속한다. 전역 잠금은 없다. 중단된 적용은 다음 실행에서 끝까지 마무리하고,
+//   마무리할 수 없으면 치우고 새로 비교한다.
 @interface YB2Engine : NSObject
 @property(nonatomic, readonly) YBServer *server;
 @property(nonatomic, readonly) NSString *root;          // Mac 문서 폴더(절대경로)
@@ -45,7 +47,11 @@
 - (NSDictionary *)placeNewFiles:(NSArray *)rows;   // PP6가 켜져 있어도: 고른 줄의 Mac에 없던 문서·그림만 새로 만든다. {documents, images(절대경로), failed, imageFailed}
 
 // 시작할 때 호출. 중단된 적용이 있으면 끝까지 마무리한다. 마무리한 것이 있으면 설명을 돌려준다.
+// PP6가 켜져 있어 멈춘 것이 아니면(재생목록이 그 사이 바뀜·준비 파일 손상·폴더 설정이 다름 등) 그 적용을 백업 폴더로 치우고
+// 이미 쓴 문서는 영수증에 남긴다. 이때 설명은 notice에도 남는다.
 - (NSString *)finishInterruptedApply;
+// 사람에게 기록으로 남길 엔진 알림(치운 적용 등). 앱이 읽고 nil로 비운다.
+@property(nonatomic, copy) NSString *notice;
 - (BOOL)interruptedApplyWaitsForPresenter;
 
 // ── 2차 ──
@@ -64,6 +70,9 @@
 // automatic(PP6 종료 뒤)은 forced를 무시하고 올리기만 한다(문서 폴더의 새 문서 전체 포함). PP6가 켜져 있으면 아무것도 하지 않는다.
 // 반환: {forced:{done:[label…], failed:{label:reason}}, deferred:[name…], created, upload, apply}
 - (NSDictionary *)syncRows:(NSArray *)rows forced:(NSArray *)forced automatic:(BOOL)automatic;
+// choices: 양쪽 다 고친 문서의 경로 → "server"(서버 것 받기, Mac 것은 백업·서버 보관본) | "mac"(Mac 것을 서버 새 버전으로 올리고 받지 않음)
+//   | "skip"(이번에 받지도 올리지도 않음). 없는 경로는 "server"와 같다. 반환에 chosen:{mac, macFailed, skipped, emptied(받을 것이 없어져 뺀 줄)}.
+- (NSDictionary *)syncRows:(NSArray *)rows forced:(NSArray *)forced automatic:(BOOL)automatic choices:(NSDictionary *)choices;
 // 변경 일지 확인(요청 1번). 반환: {relevant:BOOL, head:번호}. relevant면 compare를 돌린다.
 - (NSDictionary *)checkChanges;
 - (void)markSeen:(NSNumber *)head;

@@ -1189,8 +1189,12 @@ static NSArray *ExternalReferences(NSData *document, NSString *root) {
 // 같은 이름, 다른 내용: [Mac 것 올리기]. 서버의 그전 내용은 이력에 남는다.
 - (void)takeMac:(NSString *)path {
     NSDictionary *entry = [self.receipt ledger:path]; YBRequire([entry[@"id"] length] > 0, @"서버 장부에 없는 문서입니다.");
+    [self takeMac:path over:[self serverDocument:entry[@"id"]]];
+}
+// Mac 파일을 서버 문서 previous의 다음 버전으로 올린다. 그 사이 서버가 또 바뀌었으면 서버가 거절한다.
+- (void)takeMac:(NSString *)path over:(NSDictionary *)previous {
     NSData *bytes = YBReadSafeFile(self.root, path, NULL); YBRequire(bytes != nil, @"Mac 파일을 읽지 못했습니다.");
-    NSDictionary *saved = [self.server upload:bytes path:path previous:[self serverDocument:entry[@"id"]]];
+    NSDictionary *saved = [self.server upload:bytes path:path previous:previous];
     long long size = 0, mtime = 0; [self statPath:path size:&size mtime:&mtime];
     [self.receipt transaction:^{
         [self.receipt rememberDocument:path version:saved[@"version"] sha:saved[@"sha256"] size:size mtime:mtime neutral:NeutralHash(bytes) replaced:nil];
@@ -1368,14 +1372,50 @@ static NSArray *ExternalReferences(NSData *document, NSString *root) {
 - (NSString *)finishInterruptedApply {
     NSDictionary *journal = JSON([NSData dataWithContentsOfFile:self.journalPath]);
     if (![journal isKindOfClass:NSDictionary.class]) return nil;
-    YBRequire([journal[@"root"] isEqual:self.root] && [journal[@"playlist"] isEqual:self.playlistURL.path], @"중단된 적용의 폴더가 지금 설정과 다릅니다. 설정을 되돌리거나 apply-journal.json을 확인하세요.");
     NSString *applyID = journal[@"id"];
     NSString *stage = [self.profile stringByAppendingPathComponent:[@"stage/" stringByAppendingString:applyID]];
-    if (![NSFileManager.defaultManager fileExistsAtPath:stage]) {   // 준비 파일이 없으면 마무리할 것도 없다. 다음 비교가 다시 받는다.
+    BOOL sameFolders = [journal[@"root"] isEqual:self.root] && [journal[@"playlist"] isEqual:self.playlistURL.path];
+    if (sameFolders && ![NSFileManager.defaultManager fileExistsAtPath:stage]) {   // 준비 파일이 없으면 마무리할 것도 없다. 다음 비교가 다시 받는다.
         [NSFileManager.defaultManager removeItemAtPath:self.journalPath error:NULL]; return nil;
     }
-    [self performJournal:journal stageRoot:[self.profile stringByAppendingPathComponent:[@"stage/" stringByAppendingString:applyID]] backupRoot:[self backupRoot:applyID]];
+    @try {
+        YBRequire(sameFolders, @"중단된 적용의 폴더가 지금 설정과 다릅니다.");
+        [self performJournal:journal stageRoot:stage backupRoot:[self backupRoot:applyID]];
+    } @catch (NSException *e) {
+        // PP6가 켜져 있어 멈춘 것은 PP6를 닫은 뒤 다시 마무리한다. 그 밖의 실패는 다시 해도 같으므로 이 적용을 치우고 새로 비교한다.
+        if (self.presenterRunning() && !NewFilesOnly(journal)) @throw;
+        [self setAsideJournal:journal stage:stage sameFolders:sameFolders];
+        NSString *text = [NSString stringWithFormat:@"지난번 멈춘 적용을 마무리하지 못해 치우고 다시 비교했습니다 (%@)", e.reason ?: @"이유 모름"];
+        self.notice = text;
+        return text;
+    }
     return [NSString stringWithFormat:@"지난번에 중단된 적용을 마무리했습니다: %@", [journal[@"applied"] componentsJoinedByString:@", "]];
+}
+// 마무리하지 못한 적용의 기록과 준비 파일을 그 적용의 백업 폴더로 옮긴다. 이미 디스크에 쓴 문서와 끝난 이름 바꾸기는 영수증에 남겨
+// 다음 비교가 그것을 Mac 수정으로 보지 않게 한다. 나머지는 다음 비교가 처음부터 다시 정한다.
+- (void)setAsideJournal:(NSDictionary *)journal stage:(NSString *)stage sameFolders:(BOOL)sameFolders {
+    NSString *backupRoot = [self backupRoot:journal[@"id"]];
+    NSString *docsBackup = [backupRoot stringByAppendingPathComponent:@"documents"];
+    if (sameFolders) [self.receipt transaction:^{
+        for (NSDictionary *move in journal[@"moves"]) {
+            if ([move[@"numbered"] boolValue] || [self diskPath:move[@"from"]] || ![self diskPath:move[@"to"]]) continue;
+            if ([self.receipt document:move[@"from"]]) [self.receipt moveDocument:move[@"from"] to:move[@"to"]];
+        }
+        for (NSDictionary *record in journal[@"documents"]) {
+            NSString *path = record[@"path"];
+            NSData *staged = YBReadSafeFile(stage, record[@"staged"], NULL), *current = YBReadSafeFile(self.root, path, NULL);
+            if (!staged || !current || ![YBHash(staged) isEqual:record[@"sha"]] || ![NeutralHash(current) isEqual:NeutralHash(staged)]) continue;
+            NSData *previous = YBReadSafeFile(docsBackup, path, NULL);
+            long long size = 0, mtime = 0;
+            if ([self statPath:path size:&size mtime:&mtime]) [self.receipt rememberDocument:path version:record[@"version"] sha:YBHash(current) size:size mtime:mtime neutral:NeutralHash(current) replaced:previous ? NeutralHash(previous) : nil];
+        }
+    }];
+    [NSFileManager.defaultManager createDirectoryAtPath:backupRoot withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0700} error:NULL];
+    if ([NSFileManager.defaultManager fileExistsAtPath:stage]) [NSFileManager.defaultManager moveItemAtPath:stage toPath:[backupRoot stringByAppendingPathComponent:@"stage"] error:NULL];
+    [NSFileManager.defaultManager removeItemAtPath:[backupRoot stringByAppendingPathComponent:@"interrupted-journal.json"] error:NULL];
+    if (![NSFileManager.defaultManager moveItemAtPath:self.journalPath toPath:[backupRoot stringByAppendingPathComponent:@"interrupted-journal.json"] error:NULL])
+        [NSFileManager.defaultManager removeItemAtPath:self.journalPath error:NULL];
+    [NSFileManager.defaultManager removeItemAtPath:stage error:NULL];
 }
 
 #pragma mark - 참조 고침 (3차)
@@ -1758,7 +1798,26 @@ static NSSet *RowPaths(NSDictionary *row) {
     return paths;
 }
 static BOOL RowChangesMac(NSDictionary *row) { return [@[@"receive", @"trash", @"actions"] containsObject:row[@"status"] ?: @""] || [row[@"images"] count]; }
+// 양쪽 다 고친 문서 중 사람이 Mac 것 또는 건너뛰기로 고른 것을 줄에서 뺀다. 그 문서는 이번에 받지 않고 Mac 파일을 그대로 둔다.
+// 빼고 나서 받을 것이 하나도 없는 받기 줄은 nil.
+static NSDictionary *RowWithoutChosen(NSDictionary *row, NSDictionary *choices) {
+    NSMutableArray *documents = [NSMutableArray array], *macChanged = [NSMutableArray array];
+    BOOL removed = NO;
+    for (NSDictionary *doc in row[@"documents"]) { if ([@[@"mac", @"skip"] containsObject:choices[doc[@"path"]] ?: @""]) removed = YES; else [documents addObject:doc]; }
+    for (NSString *path in row[@"macChangedDocuments"]) if (![@[@"mac", @"skip"] containsObject:choices[path] ?: @""]) [macChanged addObject:path];
+    if (!removed) return row;
+    NSMutableDictionary *kept = [row mutableCopy];
+    kept[@"documents"] = documents; kept[@"macChangedDocuments"] = macChanged;
+    BOOL nothingLeft = [row[@"status"] isEqual:@"receive"] && !documents.count && ![row[@"orderChanged"] boolValue] && ![row[@"images"] count];
+    BOOL macWork = [row[@"macOnlyDocuments"] count] || [row[@"usageOnly"] count] || [row[@"macNewDocuments"] count] || [row[@"macOnlyOrder"] boolValue];
+    if (nothingLeft && !macWork) return nil;
+    if (nothingLeft) kept[@"status"] = @"mac";
+    return kept;
+}
 - (NSDictionary *)syncRows:(NSArray *)rows forced:(NSArray *)forced automatic:(BOOL)automatic {
+    return [self syncRows:rows forced:forced automatic:automatic choices:nil];
+}
+- (NSDictionary *)syncRows:(NSArray *)rows forced:(NSArray *)forced automatic:(BOOL)automatic choices:(NSDictionary *)choices {
     BOOL presenter = self.presenterRunning ? self.presenterRunning() : NO;
     NSMutableDictionary *result = [NSMutableDictionary dictionary];
     if (automatic && presenter) return result;
@@ -1788,7 +1847,27 @@ static BOOL RowChangesMac(NSDictionary *row) { return [@[@"receive", @"trash", @
             [done addObject:label];
         } @catch (NSException *e) { failed[label] = e.reason ?: @"강제 동작 실패"; }
     }
-    // 2. 고른 줄. 자동(PP6 종료 뒤)은 올리기만 한다.
+    // 2. 양쪽 다 고친 문서를 고른 대로: Mac 것은 지금 서버 새 버전으로 올리고, Mac 것·건너뛰기 모두 이번 받기에서 뺀다.
+    if (!automatic && choices.count) {
+        NSMutableArray *macDone = [NSMutableArray array], *skipped = [NSMutableArray array], *emptied = [NSMutableArray array];
+        NSMutableDictionary *macFailed = [NSMutableDictionary dictionary], *serverDocs = [NSMutableDictionary dictionary];
+        for (NSDictionary *row in rows) for (NSDictionary *doc in row[@"documents"]) if (doc[@"path"]) serverDocs[doc[@"path"]] = doc;
+        for (NSString *path in [choices.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+            if ([choices[path] isEqual:@"skip"]) { [skipped addObject:path]; continue; }
+            if (![choices[path] isEqual:@"mac"]) continue;
+            @try {
+                YBRequire(serverDocs[path] != nil, @"고른 예배에 없는 문서입니다. 다시 비교해 주세요.");
+                [self report:[@"Mac 것 올리는 중 · " stringByAppendingString:path]];
+                [self takeMac:path over:serverDocs[path]]; [macDone addObject:path];
+            }
+            @catch (NSException *e) { macFailed[path] = e.reason ?: @"올리지 못함"; }
+        }
+        NSMutableArray *kept = [NSMutableArray array];
+        for (NSDictionary *row in rows) { NSDictionary *left = RowWithoutChosen(row, choices); if (left) [kept addObject:left]; else [emptied addObject:row[@"name"] ?: @""]; }
+        rows = kept;
+        result[@"chosen"] = @{@"mac": macDone, @"macFailed": macFailed, @"skipped": skipped, @"emptied": emptied};
+    }
+    // 3. 고른 줄. 자동(PP6 종료 뒤)은 올리기만 한다.
     for (NSDictionary *row in rows) {
         if ((row[@"key"] && [touchedKeys containsObject:row[@"key"]]) || [touchedPaths intersectsSet:RowPaths(row)]) { [deferred addObject:row[@"name"] ?: @""]; continue; }
         if ([row[@"status"] isEqual:@"mac"] || [row[@"status"] isEqual:@"macNew"] || [row[@"macOnlyDocuments"] count] || [row[@"usageOnly"] count] || [row[@"macNewDocuments"] count]) [uploadRows addObject:row];
