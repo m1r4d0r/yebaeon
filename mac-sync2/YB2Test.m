@@ -377,6 +377,21 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             NSMutableDictionary *headers = [@{@"Content-Type": @"application/json"} mutableCopy]; [headers addEntriesFromDictionary:extra ?: @{}];
             return [web request:route method:@"POST" body:[NSJSONSerialization dataWithJSONObject:body options:0 error:NULL] headers:headers];
         };
+        // 관리자 확인(사람 세션 + 관리자 비밀번호) 쿠키를 붙인 머리글
+        NSDictionary *(^Admin)(void) = ^NSDictionary *{
+            NSMutableURLRequest *login = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[origin stringByAppendingString:@"/api/admin"]]];
+            login.HTTPMethod = @"POST"; login.HTTPShouldHandleCookies = NO; login.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"password": @"native-integration-only-admin"} options:0 error:NULL];
+            [login setValue:web.cookie forHTTPHeaderField:@"Cookie"]; [login setValue:origin forHTTPHeaderField:@"Origin"]; [login setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+            __block NSString *adminCookie = nil; dispatch_semaphore_t loggedIn = dispatch_semaphore_create(0);
+            [[NSURLSession.sharedSession dataTaskWithRequest:login completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+                NSDictionary *fields = [(NSHTTPURLResponse *)response allHeaderFields];
+                for (NSString *key in fields) if ([key caseInsensitiveCompare:@"Set-Cookie"] == NSOrderedSame) adminCookie = [fields[key] componentsSeparatedByString:@";"].firstObject;
+                dispatch_semaphore_signal(loggedIn);
+            }] resume];
+            dispatch_semaphore_wait(loggedIn, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC));
+            Check([adminCookie hasPrefix:@"__Host-yebaeon-admin="], @"admin cookie");
+            return @{@"Cookie": [NSString stringWithFormat:@"%@; %@", web.cookie, adminCookie]};
+        };
         NSDictionary *(^LibraryTag)(void) = ^NSDictionary *{ return @{@"If-Match": [NSString stringWithFormat:@"\"%@\"", Plan()[@"library"][@"version"]]}; };
         NSArray *(^Sync)(void) = ^NSArray *{ NSDictionary *c = [engine checkChanges]; NSArray *r = [engine compare]; [engine markSeen:c[@"head"]]; return r; };
         NSString *trashBin = [area stringByAppendingPathComponent:@"Trash"];
@@ -483,18 +498,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         if (withImage && [[NSData dataWithBytes:orphanBytes length:sizeof orphanBytes] writeToFile:orphanPath atomically:YES] && [[NSData dataWithBytes:usedBytes length:sizeof usedBytes] writeToFile:usedPath atomically:YES]) {
             NSString *(^ImageXML)(NSString *) = ^NSString *(NSString *path) { return [NSString stringWithFormat:@"<RVImageElement source=\"file://%@\"/>", [path stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet]]; };
             Check([[engine uploadMediaForDocuments:@[Doc([ImageXML(orphanPath) stringByAppendingString:ImageXML(usedPath)])]][@"registered"] integerValue] == 2, @"orphan test images registered");
-            NSMutableURLRequest *login = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[origin stringByAppendingString:@"/api/admin"]]];
-            login.HTTPMethod = @"POST"; login.HTTPShouldHandleCookies = NO; login.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"password": @"native-integration-only-admin"} options:0 error:NULL];
-            [login setValue:web.cookie forHTTPHeaderField:@"Cookie"]; [login setValue:origin forHTTPHeaderField:@"Origin"]; [login setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-            __block NSString *adminCookie = nil; dispatch_semaphore_t loggedIn = dispatch_semaphore_create(0);
-            [[NSURLSession.sharedSession dataTaskWithRequest:login completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-                NSDictionary *fields = [(NSHTTPURLResponse *)response allHeaderFields];
-                for (NSString *key in fields) if ([key caseInsensitiveCompare:@"Set-Cookie"] == NSOrderedSame) adminCookie = [fields[key] componentsSeparatedByString:@";"].firstObject;
-                dispatch_semaphore_signal(loggedIn);
-            }] resume];
-            dispatch_semaphore_wait(loggedIn, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC));
-            Check([adminCookie hasPrefix:@"__Host-yebaeon-admin="], @"admin cookie for the orphan cleanup");
-            NSDictionary *admin = @{@"Cookie": [NSString stringWithFormat:@"%@; %@", web.cookie, adminCookie]};
+            NSDictionary *admin = Admin();
             NSDictionary *orphans = nil;
             for (int round = 0; round < 20; round++) {
                 orphans = [web request:@"/api/admin/orphans" method:@"GET" body:nil headers:admin];
@@ -845,6 +849,78 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         Check([[[YBPlaylistNode(YBReadPlaylist(playlistURL), @"N4")[@"items"] valueForKeyPath:@"attrs.UUID"] copy] containsObject:@"C-B7"], @"service order now includes the new document");
         Check([RowNamed(Sync(), @"블레싱데이")[@"status"] isEqual:@"same"], @"same after both steps");
         if (withImage) [NSFileManager.defaultManager removeItemAtPath:imagePath error:NULL];
+
+        // 34. 일괄 작업 묶음(sync.md 14): 일지의 batch 줄로 알고, 체크하면 서버 것을 놓는다. 다 받으면 적용 보고에 싣고 줄이 사라진다.
+        {
+            NSDictionary *admin = Admin();
+            NSDictionary *fresh = [web upload:Doc(@"묶음 새 곡 1") path:@"묶음 새 곡.pro6" previous:nil];
+            NSDictionary *clash = [web upload:Doc(@"묶음 겹침 서버") path:@"묶음 겹침.pro6" previous:nil];
+            NSDictionary *equal = [web upload:Doc(@"묶음 같음") path:@"묶음 같음.pro6" previous:nil];
+            Check([Doc(@"묶음 겹침 Mac") writeToFile:Local(@"묶음 겹침") atomically:YES] && [Doc(@"묶음 같음") writeToFile:Local(@"묶음 같음") atomically:YES], @"same-name mac files not linked to the server");
+            NSMutableArray *batchImages = [NSMutableArray array];
+            NSString *missingImage = [mediaDir stringByAppendingPathComponent:[NSString stringWithFormat:@"sync2-batch-%@.png", NSUUID.UUID.UUIDString]];
+            NSString *otherImage = [mediaDir stringByAppendingPathComponent:[NSString stringWithFormat:@"sync2-batch-other-%@.png", NSUUID.UUID.UUIDString]];
+            unsigned char missingBytes[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 'b', 'a', 't', '1'}, otherBytes[] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 'b', 'a', 't', '2'};
+            NSData *missingData = [NSData dataWithBytes:missingBytes length:sizeof missingBytes], *otherData = [NSData dataWithBytes:otherBytes length:sizeof otherBytes];
+            if (withImage && [missingData writeToFile:missingImage atomically:YES] && [otherData writeToFile:otherImage atomically:YES]) {
+                NSString *(^ImageXML)(NSString *) = ^NSString *(NSString *path) { return [NSString stringWithFormat:@"<RVImageElement source=\"file://%@\"/>", [path stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet]]; };
+                Check([[engine uploadMediaForDocuments:@[Doc([ImageXML(missingImage) stringByAppendingString:ImageXML(otherImage)])]][@"registered"] integerValue] == 2, @"batch images registered");
+                [batchImages addObject:@{@"path": missingImage, @"sha256": YBHash(missingData)}]; [batchImages addObject:@{@"path": otherImage, @"sha256": YBHash(otherData)}];
+                [NSFileManager.defaultManager removeItemAtPath:missingImage error:NULL];
+                Check([[NSData dataWithBytes:png length:sizeof png] writeToFile:otherImage atomically:YES], @"a different image already at the same path on the Mac");
+            }
+            NSDictionary *made = Post(@"/api/sync/batches", @{@"name": @"시험 묶음", @"images": batchImages,
+                                                             @"docs": @[@{@"id": fresh[@"id"], @"version": fresh[@"version"]}, @{@"id": clash[@"id"], @"version": clash[@"version"]}, @{@"id": equal[@"id"], @"version": equal[@"version"]}]}, admin);
+            NSString *batchID = made[@"batch"][@"id"];
+            Check(batchID.length && [made[@"accepted"][@"docs"] isEqual:@3] && [made[@"rejected"] count] == 0, [NSString stringWithFormat:@"batch created: %@", made]);
+            rows = Sync(); NSDictionary *batch = RowNamed(rows, @"일괄 작업 · 시험 묶음");
+            Check([batch[@"status"] isEqual:@"receive"] && [batch[@"bulk"] boolValue] && [batch[@"key"] isEqual:[@"batch:" stringByAppendingString:batchID]], [NSString stringWithFormat:@"batch row from the change log: %@", batch]);
+            Check([[NSSet setWithArray:[batch[@"documents"] valueForKey:@"path"]] isEqual:[NSSet setWithArray:@[@"묶음 새 곡.pro6", @"묶음 겹침.pro6"]]] && [batch[@"overwritten"] isEqual:@[@"묶음 겹침.pro6"]] && [batch[@"macChangedDocuments"] count] == 0, [NSString stringWithFormat:@"new and same-name documents to receive, the same-name one overwritten without asking: %@ %@", [batch[@"documents"] valueForKey:@"path"], batch[@"overwritten"]]);
+            Check([batch[@"batch"][@"applied"] isEqual:@1] && [batch[@"batch"][@"skipped"] isEqual:@(batchImages.count ? 1 : 0)] && [batch[@"images"] count] == (batchImages.count ? 1 : 0), [NSString stringWithFormat:@"identical file counted applied, a different existing image skipped: %@", batch[@"batch"]]);
+            Check([[engine.receipt document:@"묶음 같음.pro6"][@"version"] isEqual:equal[@"version"]], @"identical mac file linked by the compare");
+            Check([NSFileManager.defaultManager fileExistsAtPath:[profile stringByAppendingPathComponent:[NSString stringWithFormat:@"batches/%@.json", batchID]]], @"batch list cached");
+            batch = RowNamed(Sync(), @"일괄 작업 · 시험 묶음");
+            Check([batch[@"documents"] count] == 2, @"second compare uses the cached list (304)");
+            result = [engine apply:@[batch]];
+            Check([result[@"failed"] count] == 0 && [result[@"applied"] isEqual:@[@"일괄 작업 · 시험 묶음"]] && [result[@"overwritten"] isEqual:@[@"묶음 겹침.pro6"]], [NSString stringWithFormat:@"batch applied: %@", result]);
+            Check([[NSData dataWithContentsOfFile:Local(@"묶음 새 곡")] isEqual:Doc(@"묶음 새 곡 1")] && [[NSData dataWithContentsOfFile:Local(@"묶음 겹침")] isEqual:Doc(@"묶음 겹침 서버")], @"server documents placed");
+            Check([[NSData dataWithContentsOfFile:[result[@"backup"] stringByAppendingPathComponent:@"documents/묶음 겹침.pro6"]] isEqual:Doc(@"묶음 겹침 Mac")], @"overwritten mac file kept in the backup folder");
+            if (batchImages.count) {
+                Check([[NSData dataWithContentsOfFile:missingImage] isEqual:missingData] && [result[@"images"] isEqual:@1], @"missing batch image received");
+                Check([[NSData dataWithContentsOfFile:otherImage] isEqual:[NSData dataWithBytes:png length:sizeof png]], @"a different existing image is not overwritten");
+            }
+            rows = Sync();
+            Check(RowNamed(rows, @"일괄 작업 · 시험 묶음") == nil, @"batch row gone once everything is received");
+            for (NSDictionary *item in [engine.receipt pending]) Check(![item[@"kind"] isEqual:@"batch"], @"finished batch leaves the waiting list");
+            NSArray *queued = [NSJSONSerialization JSONObjectWithData:[[engine.receipt value:@"batchReports"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+            Check(queued.count == 1 && [queued[0][@"id"] isEqual:batchID] && [queued[0][@"applied"] isEqual:@(batchImages.count ? 4 : 3)] && [queued[0][@"skipped"] isEqual:@(batchImages.count ? 1 : 0)], [NSString stringWithFormat:@"result queued for the applied report: %@", queued]);
+            [engine reportApplied:[engine checkChanges][@"head"] rows:rows];
+            Check(![engine.receipt value:@"batchReports"].length, @"queued batch report sent and cleared");
+            NSDictionary *listed = nil; for (NSDictionary *b in [web request:@"/api/sync/batches" method:@"GET" body:nil headers:admin][@"batches"]) if ([b[@"id"] isEqual:batchID]) listed = b;
+            Check([listed[@"macs"][0][@"state"] isEqual:batchImages.count ? @"partial" : @"applied"] && [listed[@"macs"][0][@"applied"] isEqual:@(batchImages.count ? 4 : 3)], [NSString stringWithFormat:@"Studio sees the mac result: %@", listed]);
+            // 덧붙이기: 받은 뒤 Mac에서 고친 문서도 묻지 않고 서버 것. Mac 것은 서버 보관본으로 올린다.
+            Check([Doc(@"묶음 새 곡 Mac 고침") writeToFile:Local(@"묶음 새 곡") atomically:YES], @"mac edits a received batch document");
+            NSDictionary *freshV2 = [web upload:Doc(@"묶음 새 곡 2") path:@"묶음 새 곡.pro6" previous:fresh];
+            NSMutableDictionary *appendHeaders = [admin mutableCopy]; appendHeaders[@"If-Match"] = @"\"1\"";
+            NSDictionary *appended = Post([NSString stringWithFormat:@"/api/sync/batches/%@/append", batchID], @{@"docs": @[@{@"id": freshV2[@"id"], @"version": freshV2[@"version"]}]}, appendHeaders);
+            Check([appended[@"batch"][@"version"] isEqual:@2], [NSString stringWithFormat:@"batch appended: %@", appended]);
+            batch = RowNamed(Sync(), @"일괄 작업 · 시험 묶음");
+            Check([[batch[@"documents"] valueForKey:@"path"] isEqual:@[@"묶음 새 곡.pro6"]] && [batch[@"macChangedDocuments"] isEqual:@[@"묶음 새 곡.pro6"]] && [batch[@"overwritten"] isEqual:@[@"묶음 새 곡.pro6"]], [NSString stringWithFormat:@"appended version received again, mac edit overwritten: %@", batch]);
+            result = [engine apply:@[batch]];
+            Check([result[@"revisions"] isEqual:@1] && [[NSData dataWithContentsOfFile:Local(@"묶음 새 곡")] isEqual:Doc(@"묶음 새 곡 2")], [NSString stringWithFormat:@"mac edit archived on the server, server version placed: %@", result]);
+            Check(RowNamed(Sync(), @"일괄 작업 · 시험 묶음") == nil, @"appended batch finished");
+            // overwriteCollisions 거짓: 같은 이름 Mac 파일은 건드리지 않고 건너뜀으로 센다.
+            NSDictionary *kept = [web upload:Doc(@"묶음 안 덮음 서버") path:@"묶음 안 덮음.pro6" previous:nil];
+            Check([Doc(@"묶음 안 덮음 Mac") writeToFile:Local(@"묶음 안 덮음") atomically:YES], @"same-name mac file");
+            NSString *keepID = Post(@"/api/sync/batches", @{@"name": @"안 덮는 묶음", @"overwriteCollisions": @NO, @"docs": @[@{@"id": kept[@"id"], @"version": kept[@"version"]}]}, admin)[@"batch"][@"id"];
+            rows = Sync();
+            Check(RowNamed(rows, @"일괄 작업 · 안 덮는 묶음") == nil && [[NSData dataWithContentsOfFile:Local(@"묶음 안 덮음")] isEqual:Doc(@"묶음 안 덮음 Mac")], @"collision skipped when the batch says so");
+            queued = [NSJSONSerialization JSONObjectWithData:[[engine.receipt value:@"batchReports"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
+            NSDictionary *keptReport = nil; for (NSDictionary *r in queued) if ([r[@"id"] isEqual:keepID]) keptReport = r;
+            Check([keptReport[@"skipped"] isEqual:@1] && [keptReport[@"applied"] isEqual:@0], [NSString stringWithFormat:@"skipped collision reported: %@", queued]);
+            [engine reportApplied:[engine checkChanges][@"head"] rows:rows];
+            if (batchImages.count) { [NSFileManager.defaultManager removeItemAtPath:missingImage error:NULL]; [NSFileManager.defaultManager removeItemAtPath:otherImage error:NULL]; }
+        }
 
         // 7. PP6가 켜져 있으면 적용하지 않는다.
         engine.presenterRunning = ^BOOL { return YES; };

@@ -515,6 +515,7 @@ static BOOL NoHistoryOnly(NSDictionary *row) {
 }
 static BOOL ChangesMac(NSDictionary *row) { return [@[@"receive", @"trash", @"actions"] containsObject:row[@"status"] ?: @""] || [row[@"images"] count]; }
 static NSArray *RowDocumentPaths(NSDictionary *row);
+static NSString *Names(NSArray *paths);
 // 예약한 강제 동작 중 Mac 파일을 바꾸는 것: 서버 순서로 덮어쓰기, 서버 것 받기, Mac에서 지우기
 static BOOL ForceChangesMac(NSDictionary *item) { return [item[@"kind"] isEqual:@"order"] ? [item[@"fromServer"] boolValue] : [@[@"server", @"trashMac"] containsObject:item[@"action"] ?: @""]; }
 
@@ -563,10 +564,11 @@ static BOOL ForceChangesMac(NSDictionary *item) { return [item[@"kind"] isEqual:
     // 서버 휴지통 정리(bulk)도 기본 체크 꺼짐: 수천 개일 수 있어 급한 받기와 묶지 않는다. 시간 날 때 체크해 적용한다.
     for (NSDictionary *row in result) { NSMutableDictionary *m = [row mutableCopy]; m[@"checked"] = @(Checkable(row) && ![row[@"macDeleted"] boolValue] && !NoHistoryOnly(row) && ![row[@"bulk"] boolValue]); [self.rows addObject:m]; }
     [self.table reloadData];
-    NSUInteger receive = 0, mac = 0, hold = 0, trash = 0, cleanup = 0;
+    NSUInteger receive = 0, mac = 0, hold = 0, trash = 0, cleanup = 0, batches = 0;
     for (NSDictionary *row in self.rows) {
         NSString *status = row[@"status"];
-        if ([row[@"bulk"] boolValue]) cleanup += [row[@"trashes"] count] + [row[@"imageTrashes"] count];
+        if (row[@"batch"]) { if ([status isEqual:@"receive"]) batches++; else if ([status isEqual:@"hold"]) hold++; }
+        else if ([row[@"bulk"] boolValue]) cleanup += [row[@"trashes"] count] + [row[@"imageTrashes"] count];
         else if (NoHistoryOnly(row)) hold++;
         else if ([status isEqual:@"receive"] && ![row[@"macDeleted"] boolValue]) receive++;
         else if ([status isEqual:@"mac"] || [status isEqual:@"macNew"]) mac++;
@@ -579,6 +581,7 @@ static BOOL ForceChangesMac(NSDictionary *item) { return [item[@"kind"] isEqual:
     if (mac) [parts addObject:[NSString stringWithFormat:@"올릴 예배 %lu개", (unsigned long)mac]];
     if (trash) [parts addObject:[NSString stringWithFormat:@"서버 정리 %lu개", (unsigned long)trash]];
     if (hold) [parts addObject:[NSString stringWithFormat:@"정리 창에서 정할 것 %lu개", (unsigned long)hold]];
+    if (batches) [parts addObject:[NSString stringWithFormat:@"일괄 작업 %lu개(시간 날 때 체크)", (unsigned long)batches]];
     if (cleanup) [parts addObject:[NSString stringWithFormat:@"휴지통 정리 %lu개(시간 날 때 체크)", (unsigned long)cleanup]];
     self.statusLabel.stringValue = parts.count ? [parts componentsJoinedByString:@" · "] : @"모두 같음";
     self.summary = self.statusLabel.stringValue;
@@ -609,6 +612,11 @@ static NSString *Summary(NSDictionary *result) {
     if ([apply[@"images"] integerValue]) [text appendFormat:@"이미지 받음: %@개\n", apply[@"images"]];
     for (NSString *line in apply[@"imageFailed"]) [text appendFormat:@"이미지 받기 실패(문서는 적용함) · %@\n", line];
     for (NSString *name in apply[@"failed"]) [text appendFormat:@"적용 실패 · %@: %@\n", name, apply[@"failed"][name]];
+    NSArray *overwritten = apply[@"overwritten"];
+    if (overwritten.count) {
+        NSArray *shown = [overwritten subarrayWithRange:NSMakeRange(0, MIN(30, overwritten.count))];
+        [text appendFormat:@"일괄 작업으로 덮은 Mac 문서 %lu개(Mac 것은 백업 폴더에): %@%@\n", (unsigned long)overwritten.count, Names(shown), overwritten.count > shown.count ? [NSString stringWithFormat:@" 외 %lu개", (unsigned long)(overwritten.count - shown.count)] : @""];
+    }
     if ([apply[@"held"] count]) [text appendFormat:@"이력 없는 다른 내용이라 Mac 파일을 그대로 둠(정리 창에서 고르기): %@\n", [apply[@"held"] componentsJoinedByString:@", "]];
     if ([apply[@"revisions"] integerValue]) [text appendFormat:@"Mac 수정본 %@개는 서버에 보관했습니다(웹에서 비교).\n", apply[@"revisions"]];
     for (NSString *line in apply[@"revisionFailed"]) [text appendFormat:@"보관본 올리기 실패(Mac 백업에는 있음) · %@\n", line];
@@ -674,9 +682,10 @@ static NSString *Summary(NSDictionary *result) {
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:kQuitApplyKey];
 }
 // 고른 줄에서 양쪽 다 고친 문서(영수증 이후 Mac과 서버가 모두 바뀜). 이력 없는 문서는 정리 창이 맡으므로 넣지 않는다.
+// 일괄 작업 묶음 줄은 묻지 않고 서버 것을 놓는다(Mac 것은 서버 보관본과 백업 폴더).
 static NSArray *BothChangedPaths(NSArray *rows) {
     NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
-    for (NSDictionary *row in rows) for (NSString *path in row[@"macChangedDocuments"]) if ([row[@"macChangedReasons"][path] isEqual:@"both-changed"]) [paths addObject:path];
+    for (NSDictionary *row in rows) if (!row[@"batch"]) for (NSString *path in row[@"macChangedDocuments"]) if ([row[@"macChangedReasons"][path] isEqual:@"both-changed"]) [paths addObject:path];
     return paths.array;
 }
 // 양쪽 다 고친 문서를 한 번에 묻는다. 반환: "server" | "mac" | "skip"
@@ -1385,6 +1394,17 @@ static NSString *StatusText(NSDictionary *row) {
     if ([status isEqual:@"same"]) return @"같음";
     if ([status isEqual:@"archived"]) return row[@"reason"] ?: @"서버에서 보관됨";
     if ([status isEqual:@"trash"]) return @"서버 휴지통에 넣음 · 적용하면 Mac 재생목록에서 뺌";
+    if (row[@"batch"]) {   // 일괄 작업 묶음
+        NSMutableArray *parts = [NSMutableArray array];
+        NSUInteger overwrite = [row[@"overwritten"] count], plain = [row[@"documents"] count] - MIN([row[@"documents"] count], overwrite);
+        if (plain) [parts addObject:[NSString stringWithFormat:@"받기 %lu", (unsigned long)plain]];
+        if (overwrite) [parts addObject:[NSString stringWithFormat:@"Mac 문서 덮기 %lu", (unsigned long)overwrite]];
+        if ([row[@"images"] count]) [parts addObject:[NSString stringWithFormat:@"그림 %lu", (unsigned long)[row[@"images"] count]]];
+        NSUInteger done = [row[@"batch"][@"applied"] unsignedIntegerValue], skipped = [row[@"batch"][@"skipped"] unsignedIntegerValue];
+        if (done) [parts addObject:[NSString stringWithFormat:@"이미 받음 %lu", (unsigned long)done]];
+        if (skipped) [parts addObject:[NSString stringWithFormat:@"건너뜀 %lu", (unsigned long)skipped]];
+        return [parts componentsJoinedByString:@" · "];
+    }
     if ([status isEqual:@"macNew"]) return [row[@"macNewDocuments"] count] ? [NSString stringWithFormat:@"Mac에서 만든 예배 · 서버에 추가 · 새 문서 %lu", (unsigned long)[row[@"macNewDocuments"] count]] : @"Mac에서 만든 예배 · 서버에 추가";
     if ([status isEqual:@"actions"]) {
         NSMutableArray *parts = [NSMutableArray array];
@@ -1460,6 +1480,15 @@ static NSString *DetailText(NSDictionary *row) {
         return [lines componentsJoinedByString:@"\n"];
     }
     if ([status isEqual:@"macNew"] && [row[@"macNewDocuments"] count]) return [NSString stringWithFormat:@"%@\n새 문서 올리기(서버에 없음): %@", StatusText(row), Names(row[@"macNewDocuments"])];
+    if (row[@"batch"] && [status isEqual:@"receive"]) {
+        [lines addObject:@"집 PC 도구로 만든 일괄 작업입니다. 기본으로 체크하지 않습니다. 체크하면 [적용] 때 서버 것을 받습니다(많으면 오래 걸림). PP6를 닫아야 합니다."];
+        NSMutableArray *receive = [NSMutableArray array];
+        for (NSDictionary *doc in row[@"documents"]) if (![row[@"overwritten"] containsObject:doc[@"path"]]) [receive addObject:doc[@"path"]];
+        if (receive.count) [lines addObject:[@"받기: " stringByAppendingString:Names(receive)]];
+        if ([row[@"overwritten"] count]) [lines addObject:[@"Mac 문서 덮기(Mac 것은 백업 폴더에, 받은 뒤 고친 것은 서버 보관본에도): " stringByAppendingString:Names(row[@"overwritten"])]];
+        if ([row[@"images"] count]) [lines addObject:[@"그림 받기: " stringByAppendingString:ImageNames(row[@"images"])]];
+        return [lines componentsJoinedByString:@"\n"];
+    }
     if (![status isEqual:@"receive"]) return StatusText(row);
     if ([row[@"macDeleted"] boolValue]) [lines addObject:@"Mac에서 지운 예배입니다. 체크하면 서버 것을 다시 받습니다."];
     else if ([row[@"serverNew"] boolValue]) [lines addObject:@"서버에 새로 생긴 예배입니다."];
