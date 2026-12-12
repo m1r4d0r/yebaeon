@@ -898,16 +898,17 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             Check(![engine.receipt value:@"batchReports"].length, @"queued batch report sent and cleared");
             NSDictionary *listed = nil; for (NSDictionary *b in [web request:@"/api/sync/batches" method:@"GET" body:nil headers:admin][@"batches"]) if ([b[@"id"] isEqual:batchID]) listed = b;
             Check([listed[@"macs"][0][@"state"] isEqual:batchImages.count ? @"partial" : @"applied"] && [listed[@"macs"][0][@"applied"] isEqual:@(batchImages.count ? 4 : 3)], [NSString stringWithFormat:@"Studio sees the mac result: %@", listed]);
-            // 덧붙이기: 받은 뒤 Mac에서 고친 문서도 묻지 않고 서버 것. Mac 것은 서버 보관본으로 올린다.
+            // 덧붙이기: 받은 뒤 Mac에서 고친 문서도 묻지 않고 서버 것. Mac 것은 백업 폴더에만 남고 서버 보관본은 올리지 않는다.
             Check([Doc(@"묶음 새 곡 Mac 고침") writeToFile:Local(@"묶음 새 곡") atomically:YES], @"mac edits a received batch document");
             NSDictionary *freshV2 = [web upload:Doc(@"묶음 새 곡 2") path:@"묶음 새 곡.pro6" previous:fresh];
             NSMutableDictionary *appendHeaders = [admin mutableCopy]; appendHeaders[@"If-Match"] = @"\"1\"";
             NSDictionary *appended = Post([NSString stringWithFormat:@"/api/sync/batches/%@/append", batchID], @{@"docs": @[@{@"id": freshV2[@"id"], @"version": freshV2[@"version"]}]}, appendHeaders);
             Check([appended[@"batch"][@"version"] isEqual:@2], [NSString stringWithFormat:@"batch appended: %@", appended]);
             batch = RowNamed(Sync(), @"일괄 작업 · 시험 묶음");
-            Check([[batch[@"documents"] valueForKey:@"path"] isEqual:@[@"묶음 새 곡.pro6"]] && [batch[@"macChangedDocuments"] isEqual:@[@"묶음 새 곡.pro6"]] && [batch[@"overwritten"] isEqual:@[@"묶음 새 곡.pro6"]], [NSString stringWithFormat:@"appended version received again, mac edit overwritten: %@", batch]);
+            Check([[batch[@"documents"] valueForKey:@"path"] isEqual:@[@"묶음 새 곡.pro6"]] && [batch[@"macChangedDocuments"] count] == 0 && [batch[@"overwritten"] isEqual:@[@"묶음 새 곡.pro6"]], [NSString stringWithFormat:@"appended version received again, mac edit overwritten: %@", batch]);
             result = [engine apply:@[batch]];
-            Check([result[@"revisions"] isEqual:@1] && [[NSData dataWithContentsOfFile:Local(@"묶음 새 곡")] isEqual:Doc(@"묶음 새 곡 2")], [NSString stringWithFormat:@"mac edit archived on the server, server version placed: %@", result]);
+            Check([result[@"revisions"] isEqual:@0] && [result[@"overwritten"] isEqual:@[@"묶음 새 곡.pro6"]] && [[NSData dataWithContentsOfFile:Local(@"묶음 새 곡")] isEqual:Doc(@"묶음 새 곡 2")], [NSString stringWithFormat:@"server version placed without a server revision: %@", result]);
+            Check([[NSData dataWithContentsOfFile:[result[@"backup"] stringByAppendingPathComponent:@"documents/묶음 새 곡.pro6"]] isEqual:Doc(@"묶음 새 곡 Mac 고침")], @"mac edit kept in the backup folder");
             Check(RowNamed(Sync(), @"일괄 작업 · 시험 묶음") == nil, @"appended batch finished");
             // overwriteCollisions 거짓: 같은 이름 Mac 파일은 건드리지 않고 건너뜀으로 센다.
             NSDictionary *kept = [web upload:Doc(@"묶음 안 덮음 서버") path:@"묶음 안 덮음.pro6" previous:nil];

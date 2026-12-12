@@ -682,7 +682,7 @@ static NSString *Summary(NSDictionary *result) {
     else [NSUserDefaults.standardUserDefaults removeObjectForKey:kQuitApplyKey];
 }
 // 고른 줄에서 양쪽 다 고친 문서(영수증 이후 Mac과 서버가 모두 바뀜). 이력 없는 문서는 정리 창이 맡으므로 넣지 않는다.
-// 일괄 작업 묶음 줄은 묻지 않고 서버 것을 놓는다(Mac 것은 서버 보관본과 백업 폴더).
+// 일괄 작업 묶음 줄은 묻지 않고 서버 것을 놓는다(Mac 것은 백업 폴더).
 static NSArray *BothChangedPaths(NSArray *rows) {
     NSMutableOrderedSet *paths = [NSMutableOrderedSet orderedSet];
     for (NSDictionary *row in rows) if (!row[@"batch"]) for (NSString *path in row[@"macChangedDocuments"]) if ([row[@"macChangedReasons"][path] isEqual:@"both-changed"]) [paths addObject:path];
