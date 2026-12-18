@@ -14,9 +14,11 @@ function same(a, b) { let d = a.length ^ b.length; for (let i = 0; i < Math.max(
 export function adminConfigured(env) { return typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.length > 0; }
 function cookieValue(request) { return (request.headers.get('Cookie') || '').split(';').map(v => v.trim()).find(v => v.startsWith(ADMIN_COOKIE + '='))?.slice(ADMIN_COOKIE.length + 1); }
 // 관리자 표시는 그 입장 세션에 묶인다. 다른 세션·장치 열쇠로는 쓸 수 없다.
-// 유효한 관리자 쿠키면 만료 시각(초), 아니면 null.
+// Claude 연결(MCP)은 연결할 때 관리자 비밀번호를 확인받았으므로 그 열쇠가 살아 있는 동안 관리자다.
+// 유효하면 만료 시각(초), 아니면 null.
 async function adminExpiry(request, env, user) {
   if (!adminConfigured(env) || user.device) return null;
+  if (user.mcp) return user.mcpAdminUntil > Date.now() / 1000 ? user.mcpAdminUntil : null;
   const value = cookieValue(request), match = /^(\d{10})\.([0-9a-f]{64})$/.exec(value || '');
   if (!match || Number(match[1]) < Math.floor(Date.now() / 1000)) return null;
   return same(match[2], await sign(env.ADMIN_PASSWORD, `${user.id}:${match[1]}`)) ? Number(match[1]) : null;
@@ -25,6 +27,16 @@ export async function isAdmin(request, env, user) { return await adminExpiry(req
 export async function requireAdmin(request, env, user) {
   if (!adminConfigured(env)) throw new HttpError(503, 'admin_unavailable', '관리자 비밀번호가 서버에 설정되지 않았습니다.');
   if (!await isAdmin(request, env, user)) throw new HttpError(403, 'admin_required', '관리자 확인이 필요합니다. 관리자 비밀번호를 입력해 주세요.');
+}
+// 관리자 비밀번호 확인. 입장과 같은 시도 제한(10분에 8번)을 IP마다 건다. Studio 관리자 확인과 Claude 연결 창이 쓴다.
+export async function checkAdminPassword(request, env, password) {
+  if (!adminConfigured(env)) throw new HttpError(503, 'admin_unavailable', '관리자 비밀번호가 서버에 설정되지 않았습니다.');
+  if (typeof password !== 'string' || !password.length || password.length > 1024) throw new HttpError(400, 'password_required', '관리자 비밀번호를 입력해 주세요.');
+  const now = Math.floor(Date.now() / 1000), window = Math.floor(now / 600) * 600, limitKey = 'admin:' + await sign(env.ADMIN_PASSWORD, 'ip:' + (request.headers.get('CF-Connecting-IP') || 'local'));
+  const attempt = await env.DB.prepare(`INSERT INTO yebaeon_login_limits(key, attempts, window_start) VALUES (?, 1, ?)
+    ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN window_start = excluded.window_start THEN attempts + 1 ELSE 1 END, window_start = excluded.window_start RETURNING attempts`).bind(limitKey, window).first();
+  if (attempt.attempts > 8) throw new HttpError(429, 'too_many_attempts', '시도가 많습니다. 잠시 후 다시 시도해 주세요.', { 'Retry-After': String(window + 600 - now) });
+  if (!same(await sign(env.ADMIN_PASSWORD, 'check'), await sign(password, 'check'))) throw new HttpError(401, 'wrong_password', '관리자 비밀번호가 맞지 않습니다.');
 }
 export async function adminRoute(request, env, user) {
   method(request, ['GET', 'POST', 'DELETE']);
@@ -35,13 +47,8 @@ export async function adminRoute(request, env, user) {
   if (!adminConfigured(env)) throw new HttpError(503, 'admin_unavailable', '관리자 비밀번호가 서버에 설정되지 않았습니다.');
   if (user.device) throw new HttpError(403, 'device_forbidden', '장치 열쇠로는 관리자 확인을 할 수 없습니다.');
   const body = await bodyJSON(request);
-  if (typeof body?.password !== 'string' || !body.password.length || body.password.length > 1024) throw new HttpError(400, 'password_required', '관리자 비밀번호를 입력해 주세요.');
-  // 입장과 같은 시도 제한(10분에 8번).
-  const now = Math.floor(Date.now() / 1000), window = Math.floor(now / 600) * 600, limitKey = 'admin:' + await sign(env.ADMIN_PASSWORD, 'ip:' + (request.headers.get('CF-Connecting-IP') || 'local'));
-  const attempt = await env.DB.prepare(`INSERT INTO yebaeon_login_limits(key, attempts, window_start) VALUES (?, 1, ?)
-    ON CONFLICT(key) DO UPDATE SET attempts = CASE WHEN window_start = excluded.window_start THEN attempts + 1 ELSE 1 END, window_start = excluded.window_start RETURNING attempts`).bind(limitKey, window).first();
-  if (attempt.attempts > 8) throw new HttpError(429, 'too_many_attempts', '시도가 많습니다. 잠시 후 다시 시도해 주세요.', { 'Retry-After': String(window + 600 - now) });
-  if (!same(await sign(env.ADMIN_PASSWORD, 'check'), await sign(body.password, 'check'))) throw new HttpError(401, 'wrong_password', '관리자 비밀번호가 맞지 않습니다.');
+  await checkAdminPassword(request, env, body?.password);
+  const now = Math.floor(Date.now() / 1000);
   const expires = now + TTL, value = `${expires}.${await sign(env.ADMIN_PASSWORD, `${user.id}:${expires}`)}`;
   return json({ admin: true, expiresAt: expires }, 200, { 'Set-Cookie': `${ADMIN_COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${TTL}` });
 }

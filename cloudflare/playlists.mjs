@@ -312,6 +312,15 @@ export async function referencedDocumentPaths(env){
   }
   return paths;
 }
+// 한 문서를 가리키는 예배 이름(사용 중 예배와 보관함 예배). Claude 연결의 휴지통 넣기가 쓰는 문서인지 확인한다.
+export async function documentPlaylistNames(env,path){
+  const names=[];
+  for(const r of (await env.DB.prepare('SELECT * FROM yebaeon_playlists').all()).results)for(const p of (await readPlaylist(env,r)).playlists)if(p.items.some(item=>item.kind==='document'&&referencePath(item.sourcePath,r.source_root)===path))names.push(p.name);
+  const archived=(await env.DB.prepare("SELECT name,snapshot_key FROM yebaeon_playlist_controls WHERE state='archived' AND snapshot_key IS NOT NULL").all()).results;
+  for(let i=0;i<archived.length;i+=10){const objects=await Promise.all(archived.slice(i,i+10).map(r=>env.FILES.get(r.snapshot_key)));
+    for(const [n,object] of objects.entries()){if(!object)continue;const saved=await object.json();if((saved.documents||[]).some(d=>d.path===path)||(saved.missing||[]).includes(path))names.push(archived[i+n].name+' (보관함)');}}
+  return [...new Set(names)];
+}
 // 문서 이름 바꾸기 뒤: 모든 재생목록 파일에서 옛 경로 참조를 새 경로로 고친다(그 예배들만 새 노드 버전).
 export async function rewriteDocumentReferences(env,user,oldPath,newPath){
   const libraries=(await env.DB.prepare('SELECT id,source_root FROM yebaeon_playlists').all()).results,changed=[];

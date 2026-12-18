@@ -16,7 +16,7 @@ test('only the PP6 root category controls policy; archive age uses Korean calend
 });
 
 test('category saves, same-byte migration, history transitions and archive searches preserve Sync access',{timeout:90000},async t=>{
-  const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'category-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
   t.after(()=>mf.dispose());
   const origin='https://category.test';let cookie='';

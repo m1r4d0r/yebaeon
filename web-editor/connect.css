@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --ink: #1d1b1a; --paper: #f6f4ef; --line: #cfc8bb; --accent: #2b4c7e; --warn: #8a4b00; --error: #a3221a; }
+@media (prefers-color-scheme: dark) { :root { --ink: #ecebe7; --paper: #161616; --line: #3b3a37; --accent: #8fb0e6; --warn: #e3a857; --error: #f08a80; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.6 "Noto Serif KR", "Nanum Myeongjo", serif; }
+main { max-width: 34rem; margin: 0 auto; padding: 2.5rem 1.25rem; }
+h1 { font-size: 1.6rem; margin: 0 0 1rem; letter-spacing: .02em; }
+p { margin: .5rem 0; }
+.warn { color: var(--warn); }
+.error { color: var(--error); font-weight: 600; }
+form { margin-top: 1.5rem; }
+.field { display: block; margin: 0 0 1rem; font-weight: 600; }
+.field input { display: block; width: 100%; margin-top: .35rem; padding: .55rem .6rem; font: inherit; font-weight: 400; color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); }
+.field input:focus { outline: none; border-bottom-color: var(--accent); }
+fieldset { border: 0; border-top: 1px solid var(--line); margin: 1.5rem 0 0; padding: 1rem 0 0; }
+legend { font-weight: 600; padding-right: .5rem; }
+.scope { display: flex; gap: .6rem; align-items: flex-start; margin: .5rem 0; }
+.scope input { margin-top: .35rem; accent-color: var(--accent); }
+.actions { display: flex; gap: .75rem; justify-content: flex-end; margin-top: 1.75rem; }
+button { font: inherit; padding: .5rem 1.4rem; color: inherit; background: transparent; border: 1px solid var(--line); cursor: pointer; }
+button.primary { color: var(--paper); background: var(--accent); border-color: var(--accent); }

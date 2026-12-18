@@ -11,7 +11,7 @@ const origin='https://example.test',ROOT='/Users/Shared/Renewed Vision Media/';
 const doc=text=>`<RVPresentationDocument lastDateUsed="2026-10-01T00:00:00Z"><RVTextElement><NSString rvXMLIvarName="RTFData">${Buffer.from('{\\rtf1 '+text+'}').toString('base64')}</NSString></RVTextElement></RVPresentationDocument>`;
 const sha=s=>createHash('sha256').update(s).digest('hex');
 async function fixture(t){
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const bindings={SITE_PASSWORD:'batch-test',ADMIN_PASSWORD:'batch-admin-1'};
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings,d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
  let cookie='';

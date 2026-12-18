@@ -26,7 +26,7 @@ test('이름 맞추기: 앞머리·앞 번호·꼬리, 가운데 포함과 4글�
 });
 
 test('영광임하소서 목록 API와 이름 맞추기 색인', { timeout: 120000 }, async t => {
-  const bundle = await build({ entryPoints: ['cloudflare/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser' });
+  const bundle = await build({ entryPoints: ['cloudflare/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:*'] });
   const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: bundle.outputFiles[0].text, compatibilityDate: '2026-09-28', bindings: { SITE_PASSWORD: 'songbook-test', ADMIN_PASSWORD: 'songbook-admin' }, d1Databases: ['DB'], r2Buckets: ['FILES'], cf: false }));
   t.after(() => mf.dispose());
   const origin = 'https://songbook.test'; let cookie = '', admin = '';

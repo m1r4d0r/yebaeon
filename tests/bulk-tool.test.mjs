@@ -13,7 +13,7 @@ const doc=(name,note='')=>`<RVPresentationDocument category="악보찬양" notes
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==','base64');
 
 test('bulk tool: check → upload in parts (409 kept aside) → batch create/append → revert',{timeout:180000},async t=>{
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'bulk-test',ADMIN_PASSWORD:'bulk-admin-1'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false,port:0}));
  t.after(()=>mf.dispose());
  const server=(await mf.ready).origin;

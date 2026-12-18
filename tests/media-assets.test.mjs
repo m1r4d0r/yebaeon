@@ -7,7 +7,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRs0AAAAASUVORK5CYII=','base64');
 const hash=value=>createHash('sha256').update(value).digest('hex');
 test('content-addressed image upload, retry, reference registration, download and protection CAS',{timeout:90000},async t=>{
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'media-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
   t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';
@@ -66,7 +66,7 @@ test('content-addressed image upload, retry, reference registration, download an
 });
 
 test('import images get church Mac paths under YebaeOn/ and link to the document',{timeout:90000},async t=>{
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'media-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
   t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';

@@ -11,7 +11,7 @@ test('content extraction handles Korean Unicode, CP949, escaped punctuation and 
   assert.equal(searchFromXML(xml('하나님\n사 랑')),'하나님사랑');
 });
 test('catalog-only playlist entries and current-version content search preserve actual-file semantics',{timeout:90000},async t=>{
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'catalog-test-only',ADMIN_PASSWORD:'catalog-admin-1'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';
   const call=(path,method='GET',body,extra={})=>mf.dispatchFetch(origin+'/api'+path,{method,body,headers:{Cookie:cookie,...(method==='GET'?{}:{Origin:origin}),...extra}});

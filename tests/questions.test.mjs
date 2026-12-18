@@ -5,7 +5,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 // 질문·답변 창. 로컬 Worker 모사만 쓰고, Discord 웹훅은 가짜 바깥 연결로 받는다.
 const origin='https://example.test',hook='https://discord.com/api/webhooks/1/test-token';
 async function fixture(t,{webhook=hook,fail=false,extra={}}={}){
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const sent=[];
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'question-test',ADMIN_PASSWORD:'admin-secret-1',...(webhook?{DISCORD_WEBHOOK_URL:webhook}:{}),...extra},d1Databases:['DB'],r2Buckets:['FILES'],cf:false,
   outboundService:async request=>{sent.push({url:request.url,auth:request.headers.get('Authorization'),body:await request.json()});return new Response(null,{status:fail?500:204});}}));

@@ -46,7 +46,7 @@ async function scorePPTX(){const {zipSync,strToU8}=await import('fflate');
  return Buffer.from(zipSync(zipped));}
 async function main(){
  const {build}=await import('esbuild'),{Miniflare,convertV4MiniflareOptions}=await import('miniflare'),{zipSync,strToU8}=await import('fflate'),CFB=await import('cfb');
- const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'manual-only',ADMIN_PASSWORD:'manual-admin'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
  const root=resolve('dist');let origin;
  const server=createServer(async(req,res)=>{try{const url=new URL(req.url,origin);

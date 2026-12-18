@@ -6,7 +6,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 const slide=text=>`<RVDisplaySlide UUID="A" label="${text}"><array rvXMLIvarName="cues" /><array rvXMLIvarName="displayElements" /></RVDisplaySlide>`;
 const item=(label,extra={})=>({label,width:1920,height:1080,format:'f'.repeat(64),xml:slide(label),...extra});
 test('site templates: save a group, list without XML, read, rename, delete',{timeout:90000},async t=>{
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'template-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
   t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';

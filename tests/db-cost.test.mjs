@@ -11,7 +11,7 @@ import {guardedSearchStatement,searchFromXML} from '../cloudflare/document-searc
 const origin='https://example.test';
 const xml=(text,used='2026-10-01T00:00:00Z')=>`<RVPresentationDocument lastDateUsed="${used}"><RVTextElement><NSString rvXMLIvarName="RTFData">${Buffer.from('{\\rtf1 '+text+'}').toString('base64')}</NSString></RVTextElement></RVPresentationDocument>`;
 async function fixture(t){
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'db-test-password'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
  let cookie='';const call=(path,method='GET',body,headers={})=>mf.dispatchFetch(origin+'/api'+path,{method,body,headers:{'Content-Type':'application/json',Cookie:cookie,...(method==='GET'?{}:{Origin:origin}),...headers}});
  const ok=async(r,status=200)=>{assert.equal(r.status,status,await r.clone().text());return r.json();};

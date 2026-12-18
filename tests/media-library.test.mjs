@@ -8,7 +8,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const ROOT='/Users/Shared/Renewed Vision Media/';
 test('media library: folder listing without ImportedImages, cacheable bytes, shared favorites, status image totals',{timeout:90000},async t=>{
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'media-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
   t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';
@@ -71,7 +71,7 @@ test('media library: folder listing without ImportedImages, cacheable bytes, sha
 
 });
 test('image add: path beside the original in ImportedImages, same sha reused, other sha numbered, fallback, race',{timeout:90000},async t=>{
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'place-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));
   t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';

@@ -10,7 +10,7 @@ const xml = text => `<?xml version="1.0" encoding="UTF-8"?><RVPresentationDocume
 const hash = text => createHash('sha256').update(text).digest('hex');
 
 test('private document library with real Worker, D1 and R2 bindings', { timeout: 90000 }, async t => {
-  const bundled = await build({ entryPoints: ['cloudflare/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser' });
+  const bundled = await build({ entryPoints: ['cloudflare/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:*'] });
   const options = { modules: true, script: bundled.outputFiles[0].text, compatibilityDate: '2026-09-28', bindings: { SITE_PASSWORD: password, ADMIN_PASSWORD: 'library-admin-1' }, d1Databases: ['DB'], r2Buckets: ['FILES'], serviceBindings: { ASSETS: () => new Response('private resource', { headers: { 'Cache-Control': 'public' } }) }, cf: false };
   const mf = new Miniflare(convertV4MiniflareOptions(options));
   t.after(() => mf.dispose());

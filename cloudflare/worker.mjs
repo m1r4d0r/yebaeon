@@ -2,7 +2,11 @@ import { deviceSession, sync2Route } from './sync2.mjs';
 import { remoteSupportRoute } from './remote-support.mjs';
 import { batchesRoute } from './sync-batches.mjs';
 import { appUpdateRoute } from './app-update.mjs';
-import { adminRoute, emptyTrashRoute, requireAdmin } from './admin.mjs';
+import { adminConfigured, adminRoute, emptyTrashRoute, requireAdmin } from './admin.mjs';
+import { OAuthProvider } from '@cloudflare/workers-oauth-provider';
+import { d1KV } from './oauth-kv.mjs';
+import { SCOPES, connectHandler, connectionsRoute } from './mcp-connect.mjs';
+import { mcpHandler } from './mcp.mjs';
 import { orphansRoute } from './orphans.mjs';
 import { categoriesRoute } from './categories.mjs';
 import { editingRoute } from './editing.mjs';
@@ -26,13 +30,15 @@ import { songbookRoute } from './songbook.mjs';
 import { templatesRoute } from './templates.mjs';
 import { discordInteractionsRoute, questionsRoute } from './questions.mjs';
 import { HttpError, headers, json, method, sameOrigin } from './http.mjs';
-export default {
-  async fetch(request, env) {
+// Claude 연결(MCP)이 쓸 수 있는 경로. 휴지통 비우기·고아 그림·카테고리 정책 같은 나머지는 막는다.
+const MCP_PATHS = /^\/api\/(status|documents(\/[^/]+(\/(content|state))?)?|playlists(\/[0-9a-f-]{36}\/plan)?|sync\/devices(\/[0-9a-f]{32}\/(review|commands))?|sync\/revisions(\/[0-9a-f-]{36}(\/(content|resolve))?)?)$/;
+// 기존 API. 사람은 쿠키 세션, 교회 Mac은 장치 열쇠, Claude 연결은 mcp.mjs가 만든 사용자(mcpUser)로 들어온다.
+async function api(request, env, mcpUser = null) {
     let pathname, costDB;
     try { pathname = decodeURIComponent(new URL(request.url).pathname); } catch (_) { return json({ error: 'not_found', message: '없는 요청입니다.' }, 404); }
     const resource = pathname === '/resources' || pathname.startsWith('/resources/');
-    if (!resource && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
+      if (mcpUser && !MCP_PATHS.test(pathname)) throw new HttpError(403, 'mcp_forbidden', 'Claude 연결로는 할 수 없는 작업입니다.');
       if (pathname === '/api/health') {
         method(request, ['GET', 'HEAD']);
         return request.method === 'HEAD' ? new Response(null, { headers }) : json({ ok: true, service: 'yebaeon', mode: 'document-library' });
@@ -42,7 +48,7 @@ export default {
       const media = /^\/api\/media(?:\/([a-f0-9]{64})(?:\/(content|protection|thumbnail))?)?$/.exec(pathname);
       const dropbox = /^\/api\/dropbox\/(config|list|file)$/.exec(pathname);
       const mediaReferences = pathname === '/api/media/references', mediaPaths = pathname === '/api/media/paths';
-      const admin = /^\/api\/admin(\/trash|\/orphans)?$/.exec(pathname), categories = /^\/api\/categories(?:\/([^/]{1,40}))?$/.exec(pathname), editing = pathname === '/api/editing';
+      const admin = /^\/api\/admin(\/trash|\/orphans|\/connections)?$/.exec(pathname), categories = /^\/api\/categories(?:\/([^/]{1,40}))?$/.exec(pathname), editing = pathname === '/api/editing';
       const questions = /^\/api\/questions(?:\/([^/]+))?$/.exec(pathname);
       const songbook = /^\/api\/songbook(?:\/(pairs|candidates|lyrics-only|groups))?$/.exec(pathname);
       const userTemplates = /^\/api\/templates(?:\/([0-9a-f-]{36}))?$/.exec(pathname);
@@ -57,8 +63,8 @@ export default {
         if (pathname === '/api/session' && request.method === 'GET') return json({ authenticated: false, ready: false });
         throw new HttpError(503, 'setup_required', '서버의 공용 비밀번호 설정이 아직 완료되지 않았습니다.');
       }
-      await ensureSchema(env.DB);
-      costDB=measuredDB(env.DB,route ? `documents/${route[2]|| (route[1] ? "item" : "list")}` : playlist ? `playlists/${playlist[2]|| (playlist[1] ? "item" : "list")}` : media ? `media/${media[2]|| (media[1] ? "item" : "list")}` : resource ? "resource" : questions ? `questions/${questions[1] ? "item" : "list"}` : songbook ? `songbook/${songbook[1]||request.method}` : pathname);
+      await ensureSchema(env.DB.rawDB || env.DB);
+      costDB=measuredDB(env.DB.rawDB || env.DB,route ? `documents/${route[2]|| (route[1] ? "item" : "list")}` : playlist ? `playlists/${playlist[2]|| (playlist[1] ? "item" : "list")}` : media ? `media/${media[2]|| (media[1] ? "item" : "list")}` : resource ? "resource" : questions ? `questions/${questions[1] ? "item" : "list"}` : songbook ? `songbook/${songbook[1]||request.method}` : pathname);
       env={...env,DB:costDB};
       if (pathname === '/api/session') {
         const response = await sessionRoute(request, env);
@@ -69,12 +75,12 @@ export default {
         return response;
       }
       // 상주 Sync는 장치 열쇠(Bearer)로, 사람은 쿠키 세션으로 들어온다.
-      const user = await deviceSession(request, env) || await requireSession(request, env);
+      const user = mcpUser || await deviceSession(request, env) || await requireSession(request, env);
       if (appUpdate) return await appUpdateRoute(request, env, !!appUpdate[1]);
       if (remote) return await remoteSupportRoute(request, env, user, remote[1], remote[2], remote[3]);
       if (batches) return await batchesRoute(request, env, user, batches[1], batches[2]);
       if (sync2) return await sync2Route(request, env, user, sync2[1], sync2[2], sync2[3]);
-      if (admin) return admin[1] === '/orphans' ? await orphansRoute(request, env, user) : admin[1] ? await emptyTrashRoute(request, env, user) : await adminRoute(request, env, user);
+      if (admin) return admin[1] === '/connections' ? await connectionsRoute(request, env, user, oauthFor(new URL(request.url).origin).options) : admin[1] === '/orphans' ? await orphansRoute(request, env, user) : admin[1] ? await emptyTrashRoute(request, env, user) : await adminRoute(request, env, user);
       if (categories) return await categoriesRoute(request, env, user, categories[1]);
       if (editing) return await editingRoute(request, env, user);
       if (questions) return await questionsRoute(request, env, user, questions[1]);
@@ -108,6 +114,38 @@ export default {
       console.error('YebaeOn API operation failed:', error?.name || 'Error');
       return json({ error: 'server_error', message: '서버 작업을 완료하지 못했습니다. 내 편집 내용을 보관하고 다시 시도해 주세요.' }, 503);
     } finally { costDB?.report(); }
+}
+
+// Claude 연결: 등록·허락 창(/connect)·열쇠 발급(/oauth/token)·MCP(/mcp). 열쇠 정보는 D1 표 하나(yebaeon_oauth_kv)에 둔다.
+// 열쇠는 사이트 주소의 /mcp에만 맞으므로 주소마다 설정을 하나씩 만든다.
+const providers = new Map();
+function oauthFor(origin) {
+  if (!providers.has(origin)) {
+    if (providers.size >= 4) providers.clear();
+    const options = {
+      apiRoute: '/mcp', apiHandler: mcpHandler(api), defaultHandler: { fetch: connectHandler },
+      authorizeEndpoint: '/connect', tokenEndpoint: '/oauth/token', clientRegistrationEndpoint: '/oauth/register',
+      scopesSupported: SCOPES.map(s => s.name), resourceMetadata: { resource: origin + '/mcp', resource_name: '예배온' }
+    };
+    providers.set(origin, { options, provider: new OAuthProvider(options) });
+  }
+  return providers.get(origin);
+}
+const connector = pathname => pathname === '/mcp' || pathname === '/connect' || pathname.startsWith('/oauth/') || pathname.startsWith('/.well-known/oauth-');
+
+export default {
+  async fetch(request, env, ctx) {
+    let pathname;
+    try { pathname = decodeURIComponent(new URL(request.url).pathname); } catch (_) { return json({ error: 'not_found', message: '없는 요청입니다.' }, 404); }
+    if (connector(pathname)) {
+      if (!configured(env) || !adminConfigured(env)) return json({ error: 'setup_required', message: '서버의 관리 비밀번호 설정이 아직 완료되지 않았습니다.' }, 503);
+      await ensureSchema(env.DB);
+      const db = measuredDB(env.DB, pathname === '/mcp' ? 'mcp' : 'oauth');
+      try { return await oauthFor(new URL(request.url).origin).provider.fetch(request, { ...env, DB: db, OAUTH_KV: d1KV(db) }, ctx); } finally { db.report(); }
+    }
+    const resource = pathname === '/resources' || pathname.startsWith('/resources/');
+    if (!resource && pathname !== '/api' && !pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    return api(request, env);
   }
 };
 

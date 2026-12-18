@@ -4,8 +4,10 @@ import { migrateRemoteSupport } from './remote-support.mjs';
 import { migrateMediaState } from './orphans.mjs';
 import { migrateSongKey } from './song-key.mjs';
 import { migrateSyncBatches } from './sync-batches.mjs';
+import { OAUTH_KV_TABLE } from './oauth-kv.mjs';
 // Version 1: additive initialization; existing rows and other tables are untouched.
 export const schema = [
+  OAUTH_KV_TABLE,
   `CREATE TABLE IF NOT EXISTS yebaeon_playlist_controls (library_id TEXT NOT NULL,node_id TEXT NOT NULL,state TEXT NOT NULL,name TEXT NOT NULL,snapshot_key TEXT,updated_at TEXT NOT NULL,updated_by TEXT NOT NULL,PRIMARY KEY(library_id,node_id))`,
   `CREATE INDEX IF NOT EXISTS yebaeon_playlist_control_state ON yebaeon_playlist_controls(state,library_id,node_id)`,
   `CREATE TABLE IF NOT EXISTS yebaeon_inventory_devices (device_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, updated_at TEXT NOT NULL, author TEXT NOT NULL, count INTEGER NOT NULL)`,
@@ -96,7 +98,7 @@ const pending = new WeakMap();
 // 요청 경로에서는 표시 행 1개만 확인한다(예전에는 isolate 첫 요청마다 약 29개 문장).
 // 표시가 없을 때만(새 DB, 새 배포의 첫 요청) 전체 초기화·이전을 돌리고 표시를 남긴다.
 // 스키마나 이전을 더하면 이 이름을 올려야 새 배포에서 한 번 실행된다.
-export const SCHEMA_READY = 'schema-ready-sync-batches-v1';
+export const SCHEMA_READY = 'schema-ready-mcp-v1';
 export function ensureSchema(db) {
   if (!pending.has(db)) {
     const job = (async () => {

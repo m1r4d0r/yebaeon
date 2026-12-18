@@ -3,8 +3,10 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import worker from '../cloudflare/worker.mjs';
+import { register } from 'node:module';
 import { build, buildInfo, publicFiles, generatedPublicFiles } from '../scripts/build.mjs';
+register('./cloudflare-loader.mjs', import.meta.url);
+const { default: worker } = await import('../cloudflare/worker.mjs');
 
 test('publication includes only app assets, even with private local fixtures', async () => {
   const prefix = join(tmpdir(), 'yebaeon-build-test-');

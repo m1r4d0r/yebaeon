@@ -11,7 +11,7 @@ const ROOT='~/Documents/ProPresenter6';
 const cue=(uuid,path)=>`<RVDocumentCue UUID="${uuid}" displayName="${path.replace(/\.pro6$/,'')}" filePath="${ROOT}/${path}" selectedArrangementID=""/>`;
 const node=(id,name,cues)=>`<RVPlaylistNode UUID="${id}" displayName="${name}"><array rvXMLIvarName="children">${cues.join('')}</array></RVPlaylistNode>`;
 async function fixture(t,bindings={}){
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'sync3-test',...bindings},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
  const read=async(r,status=200)=>{const text=await r.text();assert.equal(r.status,status,`${r.status} ${text}`);return text?JSON.parse(text):null;};
  const person=async name=>{

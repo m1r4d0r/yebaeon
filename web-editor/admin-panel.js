@@ -1,6 +1,6 @@
 (function(){'use strict';
  // 설정·관리 창. 열 때 관리자 확인을 먼저 받는다(하루 유지). 관리자 일만 모은다:
- // 탭 질문(질문·답변) · 휴지통(문서·재생목록) · 그림(고아 이미지·그림 휴지통) · 교회 Mac(일괄 작업 묶음·보관본) · 설정(카테고리 검색·이력, 누락 검색 자료 점검).
+ // 탭 질문(질문·답변) · 휴지통(문서·재생목록) · 그림(고아 이미지·그림 휴지통) · 교회 Mac(일괄 작업 묶음·보관본) · 설정(카테고리 검색·이력, Claude 연결, 누락 검색 자료 점검).
  const $=id=>document.getElementById(id),C=()=>window.YebaeonCloud,P=()=>window.YebaeonPanels,M=()=>window.YebaeonLibraryManage;
  const json=(method,body)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const stem=path=>(path||'').split('/').pop().replace(/\.pro6$/i,'');
@@ -207,6 +207,15 @@
    return el('div',{class:'line-row'},kind(r.kind==='node'?'playlist':'document'),el('span',{class:'line-title',title:r.path||''},stem(r.path||r.entity)),el('span',{class:'line-meta'},[REASON[r.reason]||r.reason,r.author,when(r.createdAt)].filter(Boolean).join(' · ')),download,done,remove);
   }),total?'열린 보관본이 없습니다(이력 없는 문서 것은 위 칸을 켜면 보입니다).':'보관본이 없습니다.');
  }
+ // ── Claude 연결 ── Claude 앱이 예배온 연결 창에서 관리자 비밀번호로 받은 열쇠. 끊으면 그 연결은 바로 못 쓴다.
+ const SCOPE={read:'읽기',library:'문서 고치기',remote:'원격 지원',remote_files:'Mac 파일 덮기·지우기'};
+ async function connections(s){
+  const {el,when}=P(),list=(await(await C().api('/admin/connections')).json()).connections;s.count(list.length);
+  s.fill(list.map(c=>{const cut=danger('연결 끊기');
+   cut.onclick=async()=>{if(!confirm(`‘${c.author||c.client}’ 연결을 끊을까요? 다시 쓰려면 Claude에서 새로 연결해야 합니다.`))return;cut.disabled=true;try{await C().api('/admin/connections',json('DELETE',{id:c.id}));await reload('connections');say(`‘${c.author||c.client}’ 연결을 끊었습니다.`);}catch(error){say(error.message);cut.disabled=false;}};
+   return el('div',{class:'line-row'},el('span',{class:'line-title'},c.author||c.client),el('span',{class:'line-meta'},[c.client,c.scope.map(x=>SCOPE[x]||x).join('·'),c.createdAt?when(c.createdAt):''].filter(Boolean).join(' · ')),cut);
+  }),'연결된 Claude가 없습니다.');
+ }
  // ── 검색 자료 ──
  async function maintenance(s){
   const run=runMaintenance;run.className='line-btn';run.textContent='누락 검색 자료 점검';run.hidden=false;
@@ -223,6 +232,7 @@
   ['batches',{tab:'mac',title:'일괄 작업 묶음',load:batches}],
   ['revisions',{tab:'mac',title:'교회 Mac 보관본',note:'양쪽에서 고쳐 서버 것을 받을 때 남긴 Mac 쪽 내용입니다. 확인했으면 [정리 끝]으로 목록에서 빼고, 필요 없으면 줄마다 [지우기]나 [모두 지우기]로 서버에서 없앱니다.',load:revisions}],
   ['categories',{tab:'settings',title:'카테고리',note:'검색·이력 설정을 바꾸면 그 카테고리 문서는 다음 저장부터 새 설정을 따릅니다.',load:categories}],
+  ['connections',{tab:'settings',title:'Claude 연결',note:'Claude 앱에서 이 사이트 주소의 /mcp를 커넥터로 더하면 연결 창이 열립니다. 고친 기록은 연결할 때 적은 이름으로 남습니다.',load:connections}],
   ['maintenance',{tab:'settings',title:'검색 자료',note:'새로 올리거나 저장한 문서는 검색 자료도 함께 갱신됩니다. 예전 자료의 본문·사용일이 검색에서 빠졌을 때만 실행하세요.',load:maintenance,noList:true}]
  ];
  // 연 탭의 섹션만 불러온다. 다른 탭은 처음 누를 때 불러온다.

@@ -5,7 +5,7 @@ import {Miniflare,convertV4MiniflareOptions} from 'miniflare';
 import {observationState,linkedObservation} from '../cloudflare/sync-observations.mjs';
 const xml='<RVPlaylistDocument><RVPlaylistNode UUID="ROOT"><array rvXMLIvarName="children"><RVPlaylistNode UUID="A" displayName="금요예배"><array rvXMLIvarName="children"><RVHeaderCue UUID="a" displayName="기도"/><RVHeaderCue UUID="b" displayName="찬양"/></array></RVPlaylistNode><RVPlaylistNode UUID="B" displayName="1부예배"><array rvXMLIvarName="children"><RVHeaderCue UUID="c" displayName="기도"/><RVHeaderCue UUID="d" displayName="찬양"/></array></RVPlaylistNode></array></RVPlaylistNode></RVPlaylistDocument>';
 test('independent playlist CAS, scoped versions, restore and last observed sync state',{timeout:90000},async t=>{
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'node-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
  const origin='https://example.test';let cookie='';const call=(path,method='GET',body,headers={})=>mf.dispatchFetch(origin+'/api'+path,{method,body,headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json',...headers}});
  // Read each body exactly once. clone() threw "Body has already been consumed" on a slow CI Mac and hid the real status.

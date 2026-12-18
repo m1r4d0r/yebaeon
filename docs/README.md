@@ -19,6 +19,7 @@
 - [media.md](design/media.md) — 이미지 범위와 서버 저장. Mac 설치 규칙은 sync.md 5.4
 - [library-policy.md](design/library-policy.md) — 카테고리별 검색·이력 설정, 옛날자료 숨김, 재생목록 정리
 - [studio-render.md](design/studio-render.md) — 폰트·RTF 해석·미리보기
+- [mcp.md](design/mcp.md) — Claude 연결(MCP): 연결 창, 도구와 범위, 닫아 둔 일, D1 비용
 - [architecture.md](design/architecture.md) — 구성도, 코드 위치, 이름·표기
 
 ## guides/ — 절차

@@ -28,7 +28,7 @@ test('PP6 original structure, raw preservation, aliases and ambiguous input', as
   assert.equal(parsePlaylist(odd).playlists[0].name,'주일 & " > 예배');
 });
 test('playlist server, linked edits, structural edits, history and conflicts', {timeout:90000}, async t => {
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'playlist-tests-only'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';
   const call=(path,method='GET',body,extra={})=>mf.dispatchFetch(origin+'/api'+path,{method,body,headers:{Cookie:cookie,...(method==='GET'?{}:{Origin:origin}),...extra}});
@@ -98,7 +98,7 @@ test('playlist server, linked edits, structural edits, history and conflicts', {
 });
 
 test('authenticated initial playlist repair stores original and never replaces an existing library', {timeout:90000}, async t => {
-  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+  const bundled=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
   const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'bootstrap-tests-only'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
   const origin='https://example.test';let cookie='';
   const call=async(path,method='GET',body,extra={})=>{

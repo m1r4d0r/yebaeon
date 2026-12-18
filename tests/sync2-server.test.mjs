@@ -10,7 +10,7 @@ const nodeA='<RVPlaylistNode UUID="A" displayName="1부예배"><array rvXMLIvarN
 const nodeB='<RVPlaylistNode UUID="B" displayName="2부예배"><array rvXMLIvarName="children"><RVHeaderCue UUID="c" displayName="기도"/></array></RVPlaylistNode>';
 const playlist=`<RVPlaylistDocument><RVPlaylistNode UUID="ROOT"><array rvXMLIvarName="children">${nodeA}${nodeB}</array></RVPlaylistNode></RVPlaylistDocument>`;
 async function fixture(t){
- const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser'});
+ const bundle=await build({entryPoints:['cloudflare/worker.mjs'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:*']});
  const mf=new Miniflare(convertV4MiniflareOptions({modules:true,script:bundle.outputFiles[0].text,compatibilityDate:'2026-09-28',bindings:{SITE_PASSWORD:'sync2-test'},d1Databases:['DB'],r2Buckets:['FILES'],cf:false}));t.after(()=>mf.dispose());
  let cookie='';
  const call=(path,method='GET',body,headers={})=>mf.dispatchFetch(origin+'/api'+path,{method,body,headers:{'Content-Type':'application/json',Cookie:cookie,Origin:origin,...headers}});
