@@ -42,9 +42,13 @@
 @property(nonatomic, readonly) NSString *comparedPlaylistHash;
 
 // 선택한 예배를 적용한다. 덮일 Mac 수정본은 먼저 서버 보관본으로 올린다.
-// 반환: {applied:[name…], failed:{name:reason…}, backup:폴더, revisions:올린 보관본 수, revisionFailed:[…]}
+// 반환: {applied:[name…], failed:{name:reason…}, backup:폴더, revisions:올린 보관본 수, revisionFailed:[…], fromWaiting:대기 폴더에서 쓴 문서 수}
 - (NSDictionary *)apply:(NSArray *)rows;
 - (NSDictionary *)placeNewFiles:(NSArray *)rows;   // PP6가 켜져 있어도: 고른 줄의 Mac에 없던 문서·그림만 새로 만든다. {documents, images(절대경로), failed, imageFailed}
+// PP6가 켜져 있어도: 고른 일괄 작업 묶음 줄의 서버 문서·그림을 대기 폴더(profile/waiting)에 받아 둔다. Mac 문서 폴더는 건드리지 않는다.
+// 한 번에 limit개까지 받는다. 적용은 같은 sha의 대기 파일을 쓰고 지운다. 네트워크 실패는 그대로 던진다.
+// 반환: {rows:{줄 key:{total, ready, failed}}, downloaded:이번에 받은 수, stopped:멈춘 까닭(없으면 "")}
+- (NSDictionary *)prefetchRows:(NSArray *)rows limit:(NSUInteger)limit;
 
 // 시작할 때 호출. 중단된 적용이 있으면 끝까지 마무리한다. 마무리한 것이 있으면 설명을 돌려준다.
 // PP6가 켜져 있어 멈춘 것이 아니면(재생목록이 그 사이 바뀜·준비 파일 손상·폴더 설정이 다름 등) 그 적용을 백업 폴더로 치우고
