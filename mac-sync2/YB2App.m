@@ -190,8 +190,9 @@ static NSButton *Button(NSString *title, NSRect frame, id target, SEL action) {
     }
     scroll.documentView = self.table; [content addSubview:scroll];
 
-    self.statusLabel = Label(@"", NSMakeRect(16, 16, w - 336, 18), 12); self.statusLabel.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
-    self.presenterLabel = Label(@"", NSMakeRect(w - 476, 16, 160, 18), 12); self.presenterLabel.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin; self.presenterLabel.alignment = NSTextAlignmentRight;
+    // 상태 줄은 PP6 표시 앞에서 끝난다(길면 가운데를 줄인다). PP6 표시는 [다시 비교] 바로 왼쪽.
+    self.statusLabel = Label(@"", NSMakeRect(16, 16, w - 456, 18), 12); self.statusLabel.autoresizingMask = NSViewWidthSizable | NSViewMaxYMargin;
+    self.presenterLabel = Label(@"", NSMakeRect(w - 430, 16, 110, 18), 12); self.presenterLabel.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin; self.presenterLabel.alignment = NSTextAlignmentRight;
     self.compareButton = Button(@"다시 비교", NSMakeRect(w - 306, 10, 110, 28), self, @selector(compareNow:));
     self.applyButton = Button(@"적용", NSMakeRect(w - 186, 10, 170, 28), self, @selector(applyNow:));
     self.applyButton.keyEquivalent = @"\r"; self.applyButton.enabled = NO;
@@ -960,8 +961,12 @@ static NSString *const kListHold = @"확인 필요", *const kListMacDeleted = @"
         if ([row[@"macDeleted"] boolValue]) [items addObject:@{@"list": kListMacDeleted, @"title": row[@"name"] ?: @"", @"detail": @"예배 · 데일리 창에서 체크하면 다시 받습니다"}];
     }
     NSDictionary *check = [self.engine lastFullCheck];
-    // 서버에만 있는 문서는 지난 전체 확인의 결과다. 그 뒤 Mac에 파일이 생겼으면(다른 길로 받음) 뺀다.
-    for (NSDictionary *item in check[@"serverOnly"]) if (![self.engine hasLocalDocument:item[@"path"]]) [items addObject:@{@"list": kListServerOnly, @"title": item[@"path"], @"path": item[@"path"], @"detail": @"Mac에 없음 · 문서와 연결 이미지 받기", @"item": item}];
+    // 서버에만 있는 문서는 지난 전체 확인의 결과다. 그 뒤 Mac에 파일이 생겼거나(다른 길로 받음) 서버에서 휴지통·보관함으로 갔으면 뺀다.
+    for (NSDictionary *item in check[@"serverOnly"]) {
+        NSString *state = [self.engine.receipt ledger:item[@"path"]][@"state"];
+        if ([self.engine hasLocalDocument:item[@"path"]] || (state && ![state isEqual:@"active"])) continue;
+        [items addObject:@{@"list": kListServerOnly, @"title": item[@"path"], @"path": item[@"path"], @"detail": @"Mac에 없음 · 받거나 서버 휴지통으로", @"item": item}];
+    }
     for (NSDictionary *item in check[@"macDeleted"]) if (![deletedPaths containsObject:item[@"path"]]) [items addObject:@{@"list": kListMacDeleted, @"title": item[@"path"], @"path": item[@"path"], @"detail": @"문서 · 서버에는 사용 중", @"item": item}];
     for (NSDictionary *item in check[@"collisions"]) [items addObject:@{@"list": kListCollision, @"title": item[@"path"], @"path": item[@"path"], @"detail": @"Mac과 서버의 내용이 다르고 같은 이력이 없음", @"item": item}];
     // 외부 참조: 동영상은 아직 정리하지 않으므로 이미지 등만 보여 준다.
@@ -1223,7 +1228,7 @@ static NSString *ActionHint(NSString *action, NSString *list) {
     if ([list isEqual:kListCollision]) shown = single ? (web ? @[@"diff", @"server", @"mac", @"number", @"web"] : @[@"diff", @"server", @"mac", @"number"]) : @[@"server", @"mac"];
     else if ([list isEqual:kListHold] && docs && trashHolds) shown = stillUsed ? @[@"untrash"] : @[@"trashMac", @"untrash"];
     else if ([list isEqual:kListHold] && docs) shown = single ? (web ? @[@"diff", @"web"] : @[@"diff"]) : @[];
-    else if ([list isEqual:kListServerOnly] && docs) shown = web ? @[@"server", @"web"] : @[@"server"];
+    else if ([list isEqual:kListServerOnly] && docs) shown = web ? @[@"server", @"trash", @"web"] : @[@"server", @"trash"];
     else if ([list isEqual:kListMacDeleted] && docs) shown = @[@"server", @"trash"];
     else if ([list isEqual:kListImage]) shown = single ? @[@"preview", @"image"] : @[@"image"];
     else if ([list isEqual:kListExternal]) shown = [(single ? @[@"preview", @"import"] : @[@"import"]) arrayByAddingObjectsFromArray:web ? @[@"web"] : @[]];
@@ -1644,7 +1649,7 @@ static BOOL SamePath(id a, id b) {
 static NSArray *RemoteActions(NSDictionary *item) {
     NSString *list = item[@"list"], *path = item[@"path"];
     if (![path isKindOfClass:NSString.class] || !path.length) return @[];
-    if ([list isEqual:kListServerOnly]) return @[@"server"];
+    if ([list isEqual:kListServerOnly]) return @[@"server", @"trash"];
     if ([list isEqual:kListCollision]) return @[@"server", @"mac", @"number"];
     if ([list isEqual:kListMacDeleted] && [path hasSuffix:@".pro6"]) return @[@"server", @"trash"];
     if ([list isEqual:kListImage]) return @[@"image"];
