@@ -881,8 +881,20 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             Check([NSFileManager.defaultManager fileExistsAtPath:[profile stringByAppendingPathComponent:[NSString stringWithFormat:@"batches/%@.json", batchID]]], @"batch list cached");
             batch = RowNamed(Sync(), @"일괄 작업 · 시험 묶음");
             Check([batch[@"documents"] count] == 2, @"second compare uses the cached list (304)");
+            // 대기 폴더: PP6가 켜져 있는 동안 받아 두기만 하고 Mac 문서 폴더는 그대로. 적용은 받아 둔 파일을 쓰고 지운다.
+            NSString *waiting = [profile stringByAppendingPathComponent:@"waiting"];
+            engine.presenterRunning = ^BOOL { return YES; };
+            NSDictionary *waited = [engine prefetchRows:@[batch] limit:100], *progress = waited[@"rows"][batch[@"key"]];
+            NSUInteger expected = 2 + (batchImages.count ? 1 : 0);
+            Check([progress[@"total"] isEqual:@(expected)] && [progress[@"ready"] isEqual:@(expected)] && [waited[@"downloaded"] isEqual:@(expected)] && [waited[@"stopped"] isEqual:@""], [NSString stringWithFormat:@"batch prefetched into the waiting folder: %@", waited]);
+            Check([[NSData dataWithContentsOfFile:Local(@"묶음 겹침")] isEqual:Doc(@"묶음 겹침 Mac")] && ![NSFileManager.defaultManager fileExistsAtPath:Local(@"묶음 새 곡")], @"prefetch leaves the documents folder alone");
+            Check([[engine prefetchRows:@[batch] limit:100][@"downloaded"] isEqual:@0], @"waiting files are not downloaded twice");
+            engine.presenterRunning = ^BOOL { return NO; };
             result = [engine apply:@[batch]];
             Check([result[@"failed"] count] == 0 && [result[@"applied"] isEqual:@[@"일괄 작업 · 시험 묶음"]] && [result[@"overwritten"] isEqual:@[@"묶음 겹침.pro6"]], [NSString stringWithFormat:@"batch applied: %@", result]);
+            Check([result[@"fromWaiting"] isEqual:@2], [NSString stringWithFormat:@"apply used the waiting files: %@", result[@"fromWaiting"]]);
+            NSUInteger waitingLeft = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:[waiting stringByAppendingPathComponent:@"docs"] error:NULL] count] + [[NSFileManager.defaultManager contentsOfDirectoryAtPath:[waiting stringByAppendingPathComponent:@"images"] error:NULL] count];
+            Check(waitingLeft == 0, [NSString stringWithFormat:@"used waiting files removed: %lu left", (unsigned long)waitingLeft]);
             Check([[NSData dataWithContentsOfFile:Local(@"묶음 새 곡")] isEqual:Doc(@"묶음 새 곡 1")] && [[NSData dataWithContentsOfFile:Local(@"묶음 겹침")] isEqual:Doc(@"묶음 겹침 서버")], @"server documents placed");
             Check([[NSData dataWithContentsOfFile:[result[@"backup"] stringByAppendingPathComponent:@"documents/묶음 겹침.pro6"]] isEqual:Doc(@"묶음 겹침 Mac")], @"overwritten mac file kept in the backup folder");
             if (batchImages.count) {
@@ -890,7 +902,7 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
                 Check([[NSData dataWithContentsOfFile:otherImage] isEqual:[NSData dataWithBytes:png length:sizeof png]], @"a different existing image is not overwritten");
             }
             rows = Sync();
-            Check(RowNamed(rows, @"일괄 작업 · 시험 묶음") == nil, @"batch row gone once everything is received");
+            Check(RowNamed(rows, @"일괄 작업 · 시험 묶음") == nil && ![NSFileManager.defaultManager fileExistsAtPath:waiting], @"batch row and waiting folder gone once everything is received");
             for (NSDictionary *item in [engine.receipt pending]) Check(![item[@"kind"] isEqual:@"batch"], @"finished batch leaves the waiting list");
             NSArray *queued = [NSJSONSerialization JSONObjectWithData:[[engine.receipt value:@"batchReports"] dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL];
             Check(queued.count == 1 && [queued[0][@"id"] isEqual:batchID] && [queued[0][@"applied"] isEqual:@(batchImages.count ? 4 : 3)] && [queued[0][@"skipped"] isEqual:@(batchImages.count ? 1 : 0)], [NSString stringWithFormat:@"result queued for the applied report: %@", queued]);

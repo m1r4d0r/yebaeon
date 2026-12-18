@@ -231,6 +231,10 @@ static NSArray *Parallel(NSArray *items, id (^work)(id item)) {
 static BOOL ImageExists(NSString *path) {
     return [NSFileManager.defaultManager fileExistsAtPath:path] || [NSFileManager.defaultManager fileExistsAtPath:path.decomposedStringWithCanonicalMapping];
 }
+// 대기 폴더(profile/waiting) 안의 이름: 서버 sha256 그대로. sha 모양이 아니면 대기 폴더를 쓰지 않는다.
+static BOOL ShaName(id sha) { return [sha isKindOfClass:NSString.class] && [sha rangeOfString:@"^[0-9a-f]{64}$" options:NSRegularExpressionSearch].location != NSNotFound; }
+static NSString *WaitingDocument(NSString *sha) { return [NSString stringWithFormat:@"waiting/docs/%@.pro6", sha]; }
+static NSString *WaitingImage(NSString *sha) { return [@"waiting/images/" stringByAppendingString:sha]; }
 // 이미지 파일의 실제 경로(NFC·NFD 중 있는 쪽). 일반 파일이 아니면 nil.
 static NSString *ImageDiskPath(NSString *path) {
     for (NSString *candidate in @[path.precomposedStringWithCanonicalMapping, path.decomposedStringWithCanonicalMapping]) {
@@ -604,7 +608,7 @@ static NSString *ImageDiskPath(NSString *path) {
     // 1. 준비: 서버 문서를 받아 임시 폴더에 두고, 새 재생목록 바이트를 만든다. 아직 운영 파일은 건드리지 않는다.
     NSMutableArray *stagedDocs = [NSMutableArray array], *nodeRecords = [NSMutableArray array], *applied = [NSMutableArray array], *revisionFailed = [NSMutableArray array], *overwritten = [NSMutableArray array];
     NSMutableDictionary *failed = [NSMutableDictionary dictionary], *seenPaths = [NSMutableDictionary dictionary];
-    NSUInteger revisions = 0;
+    NSUInteger revisions = 0, fromWaiting = 0;
     NSData *after = before;
     NSMutableArray *moves = [NSMutableArray array], *trashFiles = [NSMutableArray array], *trashImages = [NSMutableArray array], *pendingDone = [NSMutableArray array];
     NSMutableSet *heldPaths = [NSMutableSet set]; NSMutableArray *held = [NSMutableArray array]; NSMutableDictionary *prefetched = [NSMutableDictionary dictionary];
@@ -682,7 +686,9 @@ static NSString *ImageDiskPath(NSString *path) {
                 if (seenPaths[path] || rowSeen[path]) continue;   // 여러 예배가 같은 문서를 쓰면 한 번만 받는다.
                 if ([heldPaths containsObject:path]) continue;   // 이력 없는 다른 내용: Mac 파일을 그대로 둔다
                 [self report:[NSString stringWithFormat:@"%@ · 문서 받는 중 · %@", name, path]];
-                NSData *data = prefetched[path] ?: [self.server download:doc];
+                NSData *data = prefetched[path] ?: [self waitingDocument:doc];
+                if (data && !prefetched[path]) fromWaiting++;
+                if (!data) data = [self.server download:doc];
                 NSString *staged = [NSString stringWithFormat:@"%lu.pro6", (unsigned long)(stagedDocs.count + rowDocs.count)];
                 YBWriteSafeFile(stageRoot, staged, data, 0600, nil);
                 NSDictionary *record = @{@"path": path, @"staged": staged, @"sha": doc[@"sha256"], @"version": doc[@"version"]};
@@ -709,7 +715,7 @@ static NSString *ImageDiskPath(NSString *path) {
     NSMutableArray *stagedImages = [NSMutableArray array], *imageFailed = [NSMutableArray array];
     [self stageImages:wantedImages into:stageRoot staged:stagedImages failed:imageFailed];
     [self addCollisions:held];
-    if (!stagedDocs.count && [after isEqual:before] && !nodeRecords.count && !moves.count && !trashFiles.count && !trashImages.count && !stagedImages.count) { [NSFileManager.defaultManager removeItemAtPath:stageRoot error:NULL]; return @{@"applied": @[], @"held": held, @"failed": failed, @"backup": @"", @"revisions": @(revisions), @"revisionFailed": revisionFailed, @"images": @0, @"imageFailed": imageFailed, @"overwritten": @[]}; }
+    if (!stagedDocs.count && [after isEqual:before] && !nodeRecords.count && !moves.count && !trashFiles.count && !trashImages.count && !stagedImages.count) { [NSFileManager.defaultManager removeItemAtPath:stageRoot error:NULL]; return @{@"applied": @[], @"held": held, @"failed": failed, @"backup": @"", @"revisions": @(revisions), @"revisionFailed": revisionFailed, @"images": @0, @"imageFailed": imageFailed, @"overwritten": @[], @"fromWaiting": @0}; }
 
     NSString *afterStaged = nil;
     if (![after isEqual:before]) { afterStaged = @"after.pro6pl"; YBWriteSafeFile(stageRoot, afterStaged, after, 0600, nil); }
@@ -725,11 +731,12 @@ static NSString *ImageDiskPath(NSString *path) {
     [self writeJournal:journal];
     // 이 시점부터는 중단되어도 다음 실행이 같은 내용으로 끝까지 마무리한다.
     [self performJournal:journal stageRoot:stageRoot backupRoot:backupRoot];
+    [self clearWaiting:stagedDocs images:stagedImages];
     [self pruneBackupsKeeping:10];
     NSMutableArray *receivedNodes = [NSMutableArray array];
     for (NSDictionary *record in nodeRecords) if (![record[@"forget"] boolValue] && [record[@"name"] length]) [receivedNodes addObject:record[@"name"]];
     [self noteReceived:@{@"nodes": receivedNodes, @"documentNames": [stagedDocs valueForKey:@"path"], @"images": @(stagedImages.count), @"held": @(held.count), @"revisions": @(revisions), @"applyID": applyID}];
-    return @{@"applied": applied, @"held": held, @"failed": failed, @"backup": backupRoot, @"revisions": @(revisions), @"revisionFailed": revisionFailed, @"images": @(stagedImages.count), @"imageFailed": imageFailed, @"overwritten": overwritten};
+    return @{@"applied": applied, @"held": held, @"failed": failed, @"backup": backupRoot, @"revisions": @(revisions), @"revisionFailed": revisionFailed, @"images": @(stagedImages.count), @"imageFailed": imageFailed, @"overwritten": overwritten, @"fromWaiting": @(fromWaiting)};
 }
 // 받을 이미지를 준비 폴더에 둔다. 영수증 경로표 사본에 없는 경로는 서버 경로표에 50개씩 묻는다(새로 가져온 이미지).
 // 경로표에도 없으면 받지 않는다(Mac에만 있던 이미지이거나 이미 깨진 참조).
@@ -752,11 +759,11 @@ static NSString *ImageDiskPath(NSString *path) {
     }
     for (NSString *path in [known.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         @try {
-            [self report:[@"이미지 받는 중 · " stringByAppendingString:path.lastPathComponent]];
-            NSDictionary *asset = [self.server mediaAssets:@[known[path]]].firstObject;
-            YBRequire([asset[@"size"] isKindOfClass:NSNumber.class], @"서버에 이미지 원본이 없습니다.");
-            NSData *data = [self.server downloadMedia:known[path] size:[asset[@"size"] unsignedLongLongValue]];
-            YBRequire([YBHash(data) isEqual:known[path]], @"받은 이미지가 다릅니다.");
+            NSData *data = [self waitingFile:WaitingImage(known[path]) sha:known[path]];
+            if (!data) {
+                [self report:[@"이미지 받는 중 · " stringByAppendingString:path.lastPathComponent]];
+                data = [self downloadImage:known[path]];
+            }
             NSString *name = [NSString stringWithFormat:@"image-%lu", (unsigned long)staged.count];
             YBWriteSafeFile(stageRoot, name, data, 0600, nil);
             [staged addObject:@{@"path": path, @"staged": name, @"sha": known[path]}];
@@ -807,7 +814,7 @@ static NSString *ImageDiskPath(NSString *path) {
                 if ([self localNameExists:path] || [self.receipt document:path] || [[self.receipt value:MacTrashKey(path)] isEqual:@"1"]) continue;
                 @try {
                     [self report:[@"새 문서 받는 중 · " stringByAppendingString:path]];
-                    NSData *data = [self.server download:doc];
+                    NSData *data = [self waitingDocument:doc] ?: [self.server download:doc];
                     NSString *staged = [NSString stringWithFormat:@"%lu.pro6", (unsigned long)records.count];
                     YBWriteSafeFile(stageRoot, staged, data, 0600, nil);
                     [records addObject:@{@"path": path, @"staged": staged, @"sha": doc[@"sha256"], @"version": doc[@"version"], @"newOnly": @YES}];
@@ -823,6 +830,7 @@ static NSString *ImageDiskPath(NSString *path) {
             @"documents": records, @"images": images, @"nodes": @[], @"applied": [records valueForKey:@"path"], @"moves": @[], @"trash": @[], @"imageTrash": @[], @"pendingDone": @[]};
         [self writeJournal:journal]; journaled = YES;
         [self performJournal:journal stageRoot:stageRoot backupRoot:backupRoot];
+        [self clearWaiting:records images:images];
     } @finally { if (!journaled) [NSFileManager.defaultManager removeItemAtPath:stageRoot error:NULL]; }
     NSMutableArray *placed = [NSMutableArray array];
     for (NSDictionary *image in images) if (ImageExists(image[@"path"])) [placed addObject:image[@"path"]];
@@ -2192,6 +2200,7 @@ static NSString *BatchKey(NSString *identifier) { return [@"batch:" stringByAppe
             [rows addObject:@{@"key": BatchKey(identifier), @"nodeID": @"", @"name": @"일괄 작업", @"status": @"hold", @"bulk": @YES, @"batch": @{@"id": identifier}, @"reason": e.reason ?: @"묶음 목록을 읽지 못함"}];
         }
     }
+    if (!rows.count) [NSFileManager.defaultManager removeItemAtPath:[self.profile stringByAppendingPathComponent:@"waiting"] error:NULL];   // 받을 묶음이 없으면 대기 폴더도 없다
     return rows;
 }
 // 다 받은 묶음의 결과. 다음 적용 보고가 서버에 보내고 지운다(앱을 다시 켜도 남는다).
@@ -2201,6 +2210,65 @@ static NSString *BatchKey(NSString *identifier) { return [@"batch:" stringByAppe
     [reports addObject:@{@"id": batch[@"id"], @"version": batch[@"version"], @"applied": batch[@"applied"] ?: @0, @"skipped": batch[@"skipped"] ?: @0}];
     while (reports.count > 50) [reports removeObjectAtIndex:0];
     [self.receipt setValue:[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:reports options:0 error:NULL] encoding:NSUTF8StringEncoding] forKey:@"batchReports"];
+}
+#pragma mark - 대기 폴더 (sync.md 14)
+
+// PP6가 켜져 있는 동안 적용 예약한 묶음의 서버 문서·그림을 profile/waiting에 sha 이름으로 받아 둔다. Mac 문서 폴더는 건드리지 않는다.
+// 적용·새 파일 넣기는 같은 sha의 대기 파일이 있으면 내려받지 않고 그것을 쓴다. 그 사이 서버 문서가 바뀌면 sha가 달라 새로 받는다.
+// 쓴 파일은 적용 뒤 지우고, 받을 묶음이 하나도 없으면 폴더째 지운다(batchRows).
+static const unsigned long long kWaitingMinFree = 1024ULL * 1024 * 1024;
+- (NSData *)waitingFile:(NSString *)relative sha:(NSString *)sha {
+    if (!ShaName(sha)) return nil;
+    NSData *data = nil;
+    @try { data = YBReadSafeFile(self.profile, relative, NULL); } @catch (NSException *e) { return nil; }
+    return data && [YBHash(data) isEqual:sha] ? data : nil;
+}
+- (NSData *)waitingDocument:(NSDictionary *)doc { return ShaName(doc[@"sha256"]) ? [self waitingFile:WaitingDocument(doc[@"sha256"]) sha:doc[@"sha256"]] : nil; }
+- (BOOL)waitingHas:(NSString *)relative { return [NSFileManager.defaultManager fileExistsAtPath:[self.profile stringByAppendingPathComponent:relative]]; }
+- (NSData *)downloadImage:(NSString *)sha {
+    NSDictionary *asset = [self.server mediaAssets:@[sha]].firstObject;
+    YBRequire([asset[@"size"] isKindOfClass:NSNumber.class], @"서버에 이미지 원본이 없습니다.");
+    NSData *data = [self.server downloadMedia:sha size:[asset[@"size"] unsignedLongLongValue]];
+    YBRequire([YBHash(data) isEqual:sha], @"받은 이미지가 다릅니다.");
+    return data;
+}
+- (void)clearWaiting:(NSArray *)documents images:(NSArray *)images {
+    NSFileManager *files = NSFileManager.defaultManager;
+    for (NSDictionary *record in documents) if (ShaName(record[@"sha"])) [files removeItemAtPath:[self.profile stringByAppendingPathComponent:WaitingDocument(record[@"sha"])] error:NULL];
+    for (NSDictionary *record in images) if (ShaName(record[@"sha"])) [files removeItemAtPath:[self.profile stringByAppendingPathComponent:WaitingImage(record[@"sha"])] error:NULL];
+}
+- (NSString *)waitingSpaceProblem {
+    NSNumber *available = [NSFileManager.defaultManager attributesOfFileSystemForPath:self.profile error:NULL][NSFileSystemFreeSize];
+    return available && available.unsignedLongLongValue < kWaitingMinFree ? @"디스크 남은 공간이 1GB보다 적어 미리 받기를 멈췄습니다." : nil;
+}
+- (NSDictionary *)prefetchRows:(NSArray *)rows limit:(NSUInteger)limit {
+    NSMutableDictionary *progress = [NSMutableDictionary dictionary];
+    NSUInteger downloaded = 0; NSString *stopped = nil;
+    for (NSDictionary *row in rows) {
+        if (!row[@"batch"] || ![row[@"status"] isEqual:@"receive"] || ![row[@"key"] isKindOfClass:NSString.class]) continue;
+        NSMutableArray *jobs = [NSMutableArray array];   // {relative, sha, doc(문서일 때)}
+        NSMutableSet *seen = [NSMutableSet set];
+        for (NSDictionary *doc in row[@"documents"])
+            if (ShaName(doc[@"sha256"]) && ![seen containsObject:doc[@"sha256"]]) { [seen addObject:doc[@"sha256"]]; [jobs addObject:@{@"relative": WaitingDocument(doc[@"sha256"]), @"sha": doc[@"sha256"], @"doc": doc}]; }
+        for (NSDictionary *image in [row[@"images"] isKindOfClass:NSArray.class] ? row[@"images"] : @[])
+            if (ShaName(image[@"sha"]) && [image[@"path"] isKindOfClass:NSString.class] && !ImageExists(image[@"path"]) && ![seen containsObject:image[@"sha"]]) { [seen addObject:image[@"sha"]]; [jobs addObject:@{@"relative": WaitingImage(image[@"sha"]), @"sha": image[@"sha"]}]; }
+        NSUInteger ready = 0, failed = 0;
+        for (NSDictionary *job in jobs) {
+            if ([self waitingHas:job[@"relative"]]) { ready++; continue; }
+            if (stopped || downloaded >= limit) continue;
+            if ((stopped = [self waitingSpaceProblem])) continue;
+            @try {
+                NSData *data = job[@"doc"] ? [self.server download:job[@"doc"]] : [self downloadImage:job[@"sha"]];
+                YBWriteSafeFile(self.profile, job[@"relative"], data, 0600, nil);
+                ready++; downloaded++;
+            } @catch (NSException *e) {
+                if (YBIsNetworkFailure(e) || [e.reason hasPrefix:@"HTTP 401"]) @throw;
+                failed++;
+            }
+        }
+        progress[row[@"key"]] = @{@"total": @(jobs.count), @"ready": @(ready), @"failed": @(failed)};
+    }
+    return @{@"rows": progress, @"downloaded": @(downloaded), @"stopped": stopped ?: @""};
 }
 #pragma mark - 백업 폴더
 

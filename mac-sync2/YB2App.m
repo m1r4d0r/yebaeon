@@ -65,6 +65,10 @@ static const NSTimeInterval kResidentInterval = 15 * 60;
 @property(nonatomic) YB2Engine *engine;
 @property(nonatomic) NSMutableArray *rows;           // compare 결과 + @"checked"
 @property(nonatomic) BOOL busy;
+// 대기 폴더 미리 받기: PP6가 켜져 있는 동안 적용 예약한 일괄 작업 묶음을 조금씩 받아 둔다. busy와 따로 돈다(같은 작업 줄에서 차례로).
+@property(nonatomic) BOOL prefetching, prefetchHalted;   // halted: 이번 비교 결과로는 더 받을 수 없음(다음 비교까지 쉼)
+@property(nonatomic) NSDate *prefetchRetryAt;           // 서버에 닿지 못했다: 이때까지 쉰다
+@property(nonatomic) NSMutableDictionary *prefetchProgress;   // 줄 key → {total, ready, failed}
 @property(nonatomic) BOOL checking;
 // 업데이트: 새 빌드가 있을 때만 표 위에 노란 줄. [지금 설치]를 눌러야 바뀐다.
 @property(nonatomic) NSScrollView *tableScroll;
@@ -392,6 +396,8 @@ static NSButton *Button(NSString *title, NSRect frame, id target, SEL action) {
     [self rebuildEngine];
     [NSTimer scheduledTimerWithTimeInterval:3 target:self selector:@selector(refreshPresenterState) userInfo:nil repeats:YES];
     [NSTimer scheduledTimerWithTimeInterval:kResidentInterval target:self selector:@selector(residentTick) userInfo:nil repeats:YES];
+    self.prefetchProgress = [NSMutableDictionary dictionary];
+    [NSTimer scheduledTimerWithTimeInterval:20 target:self selector:@selector(prefetchTick) userInfo:nil repeats:YES];
     NSNotificationCenter *workspace = NSWorkspace.sharedWorkspace.notificationCenter;
     [workspace addObserver:self selector:@selector(applicationTerminated:) name:NSWorkspaceDidTerminateApplicationNotification object:nil];
     [workspace addObserver:self selector:@selector(didWake:) name:NSWorkspaceDidWakeNotification object:nil];
@@ -551,7 +557,7 @@ static BOOL ForceChangesMac(NSDictionary *item) { return [item[@"kind"] isEqual:
 - (void)refreshStatusItem {
     NSUInteger waiting = 0, hold = 0;
     for (NSDictionary *row in self.rows) { if ([row[@"bulk"] boolValue]) continue; if (Checkable(row) && !([row[@"macDeleted"] boolValue]) && !NoHistoryOnly(row)) waiting++; else if ([row[@"status"] isEqual:@"hold"] || NoHistoryOnly(row)) hold++; }
-    NSString *title = self.busy ? @"예배온 확인 중" : self.quitKeys ? @"예배온 · PP6 닫으면 적용" : waiting ? [NSString stringWithFormat:@"예배온 대기 %lu", (unsigned long)waiting] : hold ? [NSString stringWithFormat:@"예배온 보류 %lu", (unsigned long)hold] : @"예배온 최신";
+    NSString *title = self.busy ? @"예배온 확인 중" : self.quitKeys ? [@"예배온 · " stringByAppendingString:[self prefetchLine] ?: @"PP6 닫으면 적용"] : waiting ? [NSString stringWithFormat:@"예배온 대기 %lu", (unsigned long)waiting] : hold ? [NSString stringWithFormat:@"예배온 보류 %lu", (unsigned long)hold] : @"예배온 최신";
     if (self.supportUntil) title = [@"원격 지원 · " stringByAppendingString:title];
     self.statusItem.button.title = self.pendingRelease ? [title stringByAppendingString:@" · 새 버전"] : title;
     NSString *state = self.busy ? @"확인 중" : waiting ? [NSString stringWithFormat:@"적용할 것 %lu", (unsigned long)waiting] : hold ? [NSString stringWithFormat:@"보류 %lu", (unsigned long)hold] : @"모두 같음";
@@ -563,6 +569,8 @@ static BOOL ForceChangesMac(NSDictionary *item) { return [item[@"kind"] isEqual:
     // Mac에서 지운 예배는 기본 체크 꺼짐(되살리지 않는다). 나머지 고를 수 있는 줄은 켜 둔다.
     // 서버 휴지통 정리(bulk)도 기본 체크 꺼짐: 수천 개일 수 있어 급한 받기와 묶지 않는다. 시간 날 때 체크해 적용한다.
     for (NSDictionary *row in result) { NSMutableDictionary *m = [row mutableCopy]; m[@"checked"] = @(Checkable(row) && ![row[@"macDeleted"] boolValue] && !NoHistoryOnly(row) && ![row[@"bulk"] boolValue]); [self.rows addObject:m]; }
+    self.prefetchHalted = NO;
+    [self markPrefetch];
     [self.table reloadData];
     NSUInteger receive = 0, mac = 0, hold = 0, trash = 0, cleanup = 0, batches = 0;
     for (NSDictionary *row in self.rows) {
@@ -609,6 +617,7 @@ static NSString *Summary(NSDictionary *result) {
     if ([upload[@"usage"] integerValue]) [text appendFormat:@"사용일 보고: 문서 %@개\n", upload[@"usage"]];
     for (NSString *name in upload[@"failed"]) [text appendFormat:@"올리기 실패 · %@: %@\n", name, upload[@"failed"][name]];
     if ([apply[@"applied"] count]) [text appendFormat:@"적용함: %@\n", [apply[@"applied"] componentsJoinedByString:@", "]];
+    if ([apply[@"fromWaiting"] integerValue]) [text appendFormat:@"미리 받아 둔 문서 %@개로 적용함\n", apply[@"fromWaiting"]];
     if ([apply[@"images"] integerValue]) [text appendFormat:@"이미지 받음: %@개\n", apply[@"images"]];
     for (NSString *line in apply[@"imageFailed"]) [text appendFormat:@"이미지 받기 실패(문서는 적용함) · %@\n", line];
     for (NSString *name in apply[@"failed"]) [text appendFormat:@"적용 실패 · %@: %@\n", name, apply[@"failed"][name]];
@@ -676,6 +685,7 @@ static NSString *Summary(NSDictionary *result) {
     NSMutableArray *plain = [NSMutableArray array];
     for (NSDictionary *item in forced ?: @[]) { NSMutableDictionary *kept = [NSMutableDictionary dictionary]; for (NSString *key in @[@"kind", @"key", @"path", @"action", @"label", @"fromServer"]) if ([item[key] isKindOfClass:NSString.class] || [item[key] isKindOfClass:NSNumber.class]) kept[key] = item[key]; [plain addObject:kept]; }
     self.quitKeys = keys; self.quitForced = keys ? plain : nil; self.quitConflict = keys ? conflict : nil;
+    if (!keys) [self.prefetchProgress removeAllObjects];
     NSMutableDictionary *saved = [@{@"keys": keys ?: @[], @"forced": plain} mutableCopy];
     if (conflict) saved[@"conflict"] = conflict;
     if (keys) [NSUserDefaults.standardUserDefaults setObject:saved forKey:kQuitApplyKey];
@@ -789,6 +799,57 @@ static NSString *OrganizerNote(NSArray *organizerOnly) {
             [self alert:@"PP6를 닫으면 적용" text:text];
             [self revealImages:placed[@"images"]];
             [self compareNow:nil];
+        });
+    });
+}
+// 적용 예약한 일괄 작업 묶음 줄(PP6가 켜져 있는 동안만 미리 받는다)
+- (NSArray *)prefetchRows {
+    if (!self.quitKeys || !YBPresenterRunning()) return @[];
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSDictionary *row in self.rows) if (row[@"batch"] && [row[@"status"] isEqual:@"receive"] && [self.quitKeys containsObject:RowID(row)]) [rows addObject:row];
+    return rows;
+}
+// 줄마다 미리 받은 정도를 붙인다(예약하지 않은 줄은 뗀다). 적용·비교 중에는 그 작업이 줄을 읽으므로 건드리지 않는다.
+- (void)markPrefetch {
+    if (self.busy) return;
+    NSArray *rows = [self prefetchRows];
+    for (NSMutableDictionary *row in self.rows) { if ([rows indexOfObjectIdenticalTo:row] != NSNotFound && self.prefetchProgress[row[@"key"]]) row[@"prefetch"] = self.prefetchProgress[row[@"key"]]; else [row removeObjectForKey:@"prefetch"]; }
+    [self.table reloadData];
+    [self refreshStatusItem];
+}
+// 메뉴 막대에 보일 미리 받기 한 줄. 받는 중일 때만.
+- (NSString *)prefetchLine {
+    NSUInteger total = 0, ready = 0;
+    for (NSDictionary *row in self.rows) { NSDictionary *prefetch = row[@"prefetch"]; total += [prefetch[@"total"] unsignedIntegerValue]; ready += [prefetch[@"ready"] unsignedIntegerValue]; }
+    return total && ready < total ? [NSString stringWithFormat:@"미리 받는 중 %lu/%lu", (unsigned long)ready, (unsigned long)total] : nil;
+}
+// 25개씩 받는다. 다 받을 것이 남았으면 바로 다음 묶음을 잇고, 사이사이 비교·적용이 끼어들 수 있다.
+- (void)prefetchTick {
+    if (self.prefetching || self.busy || self.prefetchHalted || (self.prefetchRetryAt && self.prefetchRetryAt.timeIntervalSinceNow > 0)) return;
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSDictionary *row in [self prefetchRows]) [rows addObject:[row copy]];   // 화면 줄은 main에서 바뀌므로 사본을 넘긴다
+    if (!rows.count) return;
+    self.prefetching = YES;
+    dispatch_async(self.work, ^{
+        NSDictionary *result = nil; NSException *error = nil;
+        @try { result = [self.engine prefetchRows:rows limit:25]; } @catch (NSException *e) { error = e; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.prefetching = NO;
+            if (error) {
+                self.prefetchRetryAt = [NSDate dateWithTimeIntervalSinceNow:60];
+                if (!YBIsNetworkFailure(error)) [self note:[@"일괄 작업 미리 받기 멈춤 · " stringByAppendingString:error.reason ?: @""]];
+                return;
+            }
+            self.prefetchRetryAt = nil;
+            BOOL wasLoading = [self prefetchLine] != nil || !self.prefetchProgress.count;
+            [self.prefetchProgress addEntriesFromDictionary:result[@"rows"]];
+            [self markPrefetch];
+            NSString *stopped = result[@"stopped"];
+            NSUInteger downloaded = [result[@"downloaded"] unsignedIntegerValue];
+            if (stopped.length) { self.prefetchHalted = YES; [self note:[@"일괄 작업 미리 받기 · " stringByAppendingString:stopped]]; self.statusLabel.stringValue = stopped; return; }
+            if (wasLoading && ![self prefetchLine]) [self note:@"일괄 작업 미리 받기 끝 · PP6를 닫으면 적용"];
+            if (downloaded >= 25) [self performSelector:@selector(prefetchTick) withObject:nil afterDelay:0.5];
+            else if (!downloaded) self.prefetchHalted = YES;   // 받을 것이 없거나 남은 것은 받지 못함: 다음 비교 때 다시 본다
         });
     });
 }
@@ -1403,6 +1464,12 @@ static NSString *StatusText(NSDictionary *row) {
         NSUInteger done = [row[@"batch"][@"applied"] unsignedIntegerValue], skipped = [row[@"batch"][@"skipped"] unsignedIntegerValue];
         if (done) [parts addObject:[NSString stringWithFormat:@"이미 받음 %lu", (unsigned long)done]];
         if (skipped) [parts addObject:[NSString stringWithFormat:@"건너뜀 %lu", (unsigned long)skipped]];
+        NSDictionary *prefetch = row[@"prefetch"];
+        if (prefetch) {
+            NSUInteger total = [prefetch[@"total"] unsignedIntegerValue], ready = [prefetch[@"ready"] unsignedIntegerValue], failed = [prefetch[@"failed"] unsignedIntegerValue];
+            if (failed) [parts insertObject:[NSString stringWithFormat:@"미리 받지 못함 %lu(PP6 닫은 뒤 다시)", (unsigned long)failed] atIndex:0];
+            [parts insertObject:ready >= total ? @"받아 둠 · PP6 닫으면 적용" : [NSString stringWithFormat:@"미리 받는 중 %lu/%lu", (unsigned long)ready, (unsigned long)total] atIndex:0];
+        }
         return [parts componentsJoinedByString:@" · "];
     }
     if ([status isEqual:@"macNew"]) return [row[@"macNewDocuments"] count] ? [NSString stringWithFormat:@"Mac에서 만든 예배 · 서버에 추가 · 새 문서 %lu", (unsigned long)[row[@"macNewDocuments"] count]] : @"Mac에서 만든 예배 · 서버에 추가";
