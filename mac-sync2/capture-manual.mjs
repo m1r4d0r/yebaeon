@@ -15,7 +15,7 @@ const run = (file, args, env = {}) => new Promise((done, fail) => {
   child.once('error', fail);
   child.once('exit', code => { clearTimeout(timer); code === 0 ? done(output) : fail(new Error(`${file} exited ${code}`)); });
 });
-const { outputFiles } = await build({ entryPoints: ['cloudflare/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser' });
+const { outputFiles } = await build({ entryPoints: ['cloudflare/worker.mjs'], bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:*'] });
 for (const [name, select] of SHOTS) {
   // 장면마다 빈 로컬 Worker와 새 시험 폴더를 쓴다(같은 자료를 두 번 올리지 않게).
   const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: outputFiles[0].text, compatibilityDate: '2026-09-28', host: '127.0.0.1', port: 0, bindings: { SITE_PASSWORD: PASSWORD }, d1Databases: ['DB'], r2Buckets: ['FILES'], cf: false }));

@@ -18,6 +18,7 @@
 @property(nonatomic) NSMutableDictionary *imageCache;   // 문서 sha → 그 문서가 가리키는 허용 폴더 이미지 경로
 @property(nonatomic) NSSet *knownImagePaths;            // 마지막 비교의 예배 문서들이 가리키는 이미지 경로(변경 일지 거르기용)
 @property(nonatomic) NSMutableDictionary *pendingReceived;  // 아직 서버에 보고하지 않은 [적용]의 받은 내용(적용 보고 때 함께 보내고 비운다)
+@property(nonatomic) NSMutableDictionary *batchRowCache;    // 묶음 id → {stamp, row}. 목록 버전·서버 장부·마지막 적용이 같으면 지난 비교의 줄을 쓴다
 @end
 
 static NSString *MacTrashKey(NSString *path) { return [@"macTrash:" stringByAppendingString:path.precomposedStringWithCanonicalMapping]; }
@@ -594,6 +595,7 @@ static NSString *ImageDiskPath(NSString *path) {
 
 - (NSDictionary *)apply:(NSArray *)rows {
     YBRequire(!self.presenterRunning(), @"ProPresenter를 종료한 뒤 적용해 주세요.");
+    [self.batchRowCache removeAllObjects];
     YBRequire(self.library != nil && self.comparedPlaylistHash != nil, @"먼저 비교해 주세요.");
     if ([NSFileManager.defaultManager fileExistsAtPath:self.journalPath]) [self finishInterruptedApply];   // 지난번에 끝내지 못한 것부터 마무리한다.
     NSData *before = YBReadPlaylist(self.playlistURL);
@@ -613,6 +615,7 @@ static NSString *ImageDiskPath(NSString *path) {
     NSMutableArray *moves = [NSMutableArray array], *trashFiles = [NSMutableArray array], *trashImages = [NSMutableArray array], *pendingDone = [NSMutableArray array];
     NSMutableSet *heldPaths = [NSMutableSet set]; NSMutableArray *held = [NSMutableArray array]; NSMutableDictionary *prefetched = [NSMutableDictionary dictionary];
     NSMutableDictionary *wantedImages = [NSMutableDictionary dictionary];   // 경로 → 서버 경로표 sha(모르면 NSNull)
+    NSMutableArray *preparedBatches = [NSMutableArray array];   // 문서 준비를 마친 묶음 줄 {row, applied, skipped}
     for (NSDictionary *row in rows) {
         for (NSDictionary *image in [row[@"images"] isKindOfClass:NSArray.class] ? row[@"images"] : @[]) if (image[@"path"]) wantedImages[image[@"path"]] = image[@"sha"] ?: NSNull.null;
         // 서버 휴지통에 넣은 예배: 이 노드만 뺀다. 다른 노드 바이트는 그대로다.
@@ -697,9 +700,13 @@ static NSString *ImageDiskPath(NSString *path) {
             }
             if ([row[@"orderChanged"] boolValue]) rowAfter = YBPlaylistReplacing(rowAfter, row[@"nodeID"], YBPlaylistLocalXML(plan, self.root));
             [stagedDocs addObjectsFromArray:rowDocs]; [seenPaths addEntriesFromDictionary:rowSeen]; after = rowAfter;
-            if (row[@"batch"]) {   // 일괄 작업 묶음 줄: 예배가 아니라 순서·노드 기록이 없다. 다 받았는지는 다음 비교가 본다.
+            if (row[@"batch"]) {   // 일괄 작업 묶음 줄: 예배가 아니라 순서·노드 기록이 없다.
                 if (rowDocs.count || [row[@"images"] count]) [applied addObject:name];
                 for (NSString *path in row[@"overwritten"]) if (rowSeen[path]) [overwritten addObject:path];
+                // 이번에 놓는 문서(다른 줄이 먼저 받은 것 포함)는 적용, 휴지통·Mac에서 지운 문서처럼 받지 않은 것은 건너뜀으로 센다.
+                NSUInteger docsApplied = 0, docsSkipped = 0;
+                for (NSDictionary *doc in row[@"documents"]) { if (seenPaths[doc[@"path"]]) docsApplied++; else docsSkipped++; }
+                [preparedBatches addObject:@{@"row": row, @"applied": @([row[@"batch"][@"applied"] integerValue] + docsApplied), @"skipped": @([row[@"batch"][@"skipped"] integerValue] + docsSkipped)}];
                 continue;
             }
             NSMutableDictionary *nodeRecord = [@{@"key": row[@"key"], @"name": name, @"serverSha": plan[@"playlist"][@"sha256"], @"fingerprint": row[@"serverFingerprint"]} mutableCopy];
@@ -715,7 +722,19 @@ static NSString *ImageDiskPath(NSString *path) {
     NSMutableArray *stagedImages = [NSMutableArray array], *imageFailed = [NSMutableArray array];
     [self stageImages:wantedImages into:stageRoot staged:stagedImages failed:imageFailed];
     [self addCollisions:held];
-    if (!stagedDocs.count && [after isEqual:before] && !nodeRecords.count && !moves.count && !trashFiles.count && !trashImages.count && !stagedImages.count) { [NSFileManager.defaultManager removeItemAtPath:stageRoot error:NULL]; return @{@"applied": @[], @"held": held, @"failed": failed, @"backup": @"", @"revisions": @(revisions), @"revisionFailed": revisionFailed, @"images": @0, @"imageFailed": imageFailed, @"overwritten": @[], @"fromWaiting": @0}; }
+    // 묶음은 그림까지 모두 준비됐으면 이번 적용과 함께 끝낸다: 대기에서 지우고 결과를 적용 보고에 싣는다(일지가 함께 기록한다).
+    // 그림을 하나라도 받지 못한 묶음은 대기에 남겨 다음 비교가 다시 본다.
+    NSSet *stagedImagePaths = [NSSet setWithArray:[stagedImages valueForKey:@"path"]];
+    NSMutableArray *batchReports = [NSMutableArray array];
+    for (NSDictionary *prepared in preparedBatches) {
+        NSDictionary *row = prepared[@"row"]; BOOL imagesReady = YES;
+        for (NSDictionary *image in row[@"images"]) if (![stagedImagePaths containsObject:image[@"path"]] && !ImageExists(image[@"path"])) imagesReady = NO;
+        if (!imagesReady) continue;
+        NSDictionary *batch = row[@"batch"];
+        [pendingDone addObject:@{@"kind": @"batch", @"entity": batch[@"id"], @"action": @"listed", @"path": @"", @"version": batch[@"version"] ?: @0}];
+        [batchReports addObject:@{@"id": batch[@"id"], @"version": batch[@"version"] ?: @0, @"applied": @([prepared[@"applied"] integerValue] + [row[@"images"] count]), @"skipped": prepared[@"skipped"]}];
+    }
+    if (!stagedDocs.count && [after isEqual:before] && !nodeRecords.count && !moves.count && !trashFiles.count && !trashImages.count && !stagedImages.count && !batchReports.count) { [NSFileManager.defaultManager removeItemAtPath:stageRoot error:NULL]; return @{@"applied": @[], @"held": held, @"failed": failed, @"backup": @"", @"revisions": @(revisions), @"revisionFailed": revisionFailed, @"images": @0, @"imageFailed": imageFailed, @"overwritten": @[], @"fromWaiting": @0}; }
 
     NSString *afterStaged = nil;
     if (![after isEqual:before]) { afterStaged = @"after.pro6pl"; YBWriteSafeFile(stageRoot, afterStaged, after, 0600, nil); }
@@ -727,7 +746,7 @@ static NSString *ImageDiskPath(NSString *path) {
                               @"receiptBefore": @{@"documents": beforeDocs, @"nodes": beforeNodes},
                               @"beforeSha": YBHash(before), @"afterSha": YBHash(after), @"afterStaged": afterStaged ?: @"",
                               @"documents": stagedDocs, @"images": stagedImages, @"nodes": nodeRecords, @"applied": applied,
-                              @"moves": moves, @"trash": trashFiles, @"imageTrash": trashImages, @"pendingDone": pendingDone};
+                              @"moves": moves, @"trash": trashFiles, @"imageTrash": trashImages, @"pendingDone": pendingDone, @"batchReports": batchReports};
     [self writeJournal:journal];
     // 이 시점부터는 중단되어도 다음 실행이 같은 내용으로 끝까지 마무리한다.
     [self performJournal:journal stageRoot:stageRoot backupRoot:backupRoot];
@@ -793,6 +812,7 @@ static NSString *ImageDiskPath(NSString *path) {
 // Mac에 없는 그림. 새 파일만 만들고 기존 파일·재생목록·이름 바꾸기·휴지통은 건드리지 않는다(PP6를 닫은 뒤 [적용]).
 - (NSDictionary *)placeNewFiles:(NSArray *)rows {
     YBRequire(self.library != nil && self.comparedPlaylistHash != nil, @"먼저 비교해 주세요.");
+    [self.batchRowCache removeAllObjects];
     if ([NSFileManager.defaultManager fileExistsAtPath:self.journalPath]) {
         NSDictionary *pending = JSON([NSData dataWithContentsOfFile:self.journalPath]);
         YBRequire([pending[@"newFilesOnly"] boolValue] || !self.presenterRunning(), @"마무리하지 못한 적용이 있습니다. PP6를 닫은 뒤 적용해 주세요.");
@@ -945,6 +965,7 @@ static BOOL NewFilesOnly(NSDictionary *journal) {
         }
         for (NSString *path in trashed) [self.receipt forgetDocument:path];
         for (NSDictionary *done in journal[@"pendingDone"]) [self.receipt removePending:done[@"kind"] ?: @"doc" entity:done[@"entity"] action:done[@"action"]];
+        for (NSDictionary *report in journal[@"batchReports"]) [self queueBatchReport:report];
         for (NSDictionary *record in journal[@"documents"]) {
             long long size = 0, mtime = 0; NSDictionary *result = written[record[@"path"]];
             if ([self statPath:record[@"path"] size:&size mtime:&mtime]) [self.receipt rememberDocument:record[@"path"] version:record[@"version"] sha:result[@"sha"] size:size mtime:mtime neutral:result[@"neutral"] replaced:result[@"replaced"]];
@@ -1089,13 +1110,16 @@ static NSArray *ExternalReferences(NSData *document, NSString *root) {
     NSDictionary *doc = [self.server request:[@"/api/documents/" stringByAppendingString:Query(identifier)] method:@"GET" body:nil headers:Headers()][@"document"];
     YBValidateMetadata(doc); return doc;
 }
-// Mac에서 지운 문서를 서버 휴지통으로(누구나 할 수 있고 웹에서 꺼낼 수 있다).
+// Mac에서 지운 문서·서버에만 있는 문서를 서버 휴지통으로(누구나 할 수 있고 웹에서 꺼낼 수 있다).
+// 장부에 이미 휴지통으로 적힌 문서는 서버에 묻지 않고 정리 목록에서만 뺀다.
 - (void)trashOnServer:(NSString *)path {
     NSDictionary *entry = [self.receipt ledger:path]; YBRequire([entry[@"id"] length] > 0, @"서버 장부에 없는 문서입니다.");
+    if ([entry[@"state"] isEqual:@"trashed"]) { [self dropFromFullCheck:@"macDeleted" path:path]; [self dropFromFullCheck:@"serverOnly" path:path]; return; }
     NSDictionary *result = [self.server request:[NSString stringWithFormat:@"/api/documents/%@/state", Query(entry[@"id"])] method:@"POST" body:JSONData(@{@"action": @"trash"}) headers:JSONHeaders()];
     YBRequire([result[@"document"] isKindOfClass:NSDictionary.class], @"서버 휴지통으로 옮기지 못했습니다.");
     [self.receipt transaction:^{ [self.receipt setLedger:path id:entry[@"id"] version:entry[@"version"] sha:entry[@"sha"] state:@"trashed"]; [self.receipt forgetDocument:path]; }];
     [self dropFromFullCheck:@"macDeleted" path:path];
+    [self dropFromFullCheck:@"serverOnly" path:path];
 }
 // 백업 폴더 안 documents/ (쓰기 전에 만든다)
 - (NSString *)documentsBackup:(NSString *)kind {
@@ -1307,6 +1331,7 @@ static NSArray *ExternalReferences(NSData *document, NSString *root) {
 // 영수증은 "적용 때 덮인 내용"을 기억하므로 다음 비교에서 받을 것으로 다시 보인다(올리지 않는다).
 - (NSDictionary *)undoLastApply {
     YBRequire(!self.presenterRunning(), @"ProPresenter를 종료한 뒤 되돌려 주세요.");
+    [self.batchRowCache removeAllObjects];
     YBRequire(![NSFileManager.defaultManager fileExistsAtPath:self.journalPath], @"끝나지 않은 적용이 있습니다. 앱을 다시 열어 마무리한 뒤 되돌려 주세요.");
     NSString *folder = [self lastUndoFolder];
     YBRequire(folder != nil, @"되돌릴 적용이 없습니다.");
@@ -2181,6 +2206,23 @@ static NSString *BatchKey(NSString *identifier) { return [@"batch:" stringByAppe
     else row[@"status"] = @"same";
     return row;
 }
+// 묶음 줄을 다시 만들면 문서마다 장부·Mac 파일을 본다(수천 개면 오래 걸린다).
+// 목록 버전, 서버 장부 번호(서버에서 무엇이든 바뀌면 오른다), 마지막 적용이 지난 비교와 같으면 그때 만든 줄을 쓴다.
+// 적용·새 파일 넣기·되돌리기는 시작할 때 이 기억을 비운다. 장부 사본이 없으면 기억하지 않는다.
+- (NSDictionary *)cachedBatchRow:(NSDictionary *)list {
+    NSString *ledgerSeq = [self.receipt value:@"ledgerSeq"];
+    if (!ledgerSeq.length) return [self batchRow:list];
+    NSString *stamp = [NSString stringWithFormat:@"%@|%@|%@", list[@"version"], ledgerSeq, [self.receipt value:@"lastApplyID"] ?: @""];
+    NSDictionary *cached = self.batchRowCache[list[@"id"]];
+    if ([cached[@"stamp"] isEqual:stamp]) {
+        [self report:[NSString stringWithFormat:@"일괄 작업 · %@ · 지난 비교와 같음", list[@"name"] ?: list[@"id"]]];
+        return [cached[@"row"] mutableCopy];
+    }
+    NSDictionary *row = [self batchRow:list];
+    if (!self.batchRowCache) self.batchRowCache = [NSMutableDictionary dictionary];
+    self.batchRowCache[list[@"id"]] = @{@"stamp": stamp, @"row": [row copy]};
+    return row;
+}
 // 일지에서 본 묶음마다 한 줄. 받을 것이 남지 않은 묶음은 적용 보고에 싣고 대기에서 지운다.
 - (NSArray *)batchRows {
     NSMutableArray *rows = [NSMutableArray array];
@@ -2191,7 +2233,7 @@ static NSString *BatchKey(NSString *identifier) { return [@"batch:" stringByAppe
             [self report:@"일괄 작업 묶음 확인 중"];
             NSDictionary *list = [self batchList:identifier];
             if (!list) { [self.receipt removePending:@"batch" entity:identifier action:@"listed"]; continue; }
-            NSDictionary *row = [self batchRow:list];
+            NSDictionary *row = [self cachedBatchRow:list];
             if (![row[@"status"] isEqual:@"same"]) { [rows addObject:row]; continue; }
             [self queueBatchReport:row[@"batch"]];
             [self.receipt removePending:@"batch" entity:identifier action:@"listed"];

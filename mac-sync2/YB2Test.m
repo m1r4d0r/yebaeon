@@ -622,6 +622,17 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
         full = [engine fullCheck];
         Check(![[full[@"serverOnly"] valueForKey:@"path"] containsObject:standalone] && [[full[@"macDeleted"] valueForKey:@"path"] containsObject:standalone], @"previously received then deleted document is not classified as new");
         [engine trashOnServer:standalone];
+        // 서버에만 있는 문서를 받지 않고 정리 창에서 서버 휴지통으로 보낸다. 이미 휴지통이면 서버에 묻지 않고 목록에서만 뺀다.
+        NSString *unwanted = @"웹 단독 버릴 것.pro6";
+        [web upload:Doc(@"버릴 문서") path:unwanted previous:nil];
+        full = [engine fullCheck];
+        Check([[full[@"serverOnly"] valueForKey:@"path"] containsObject:unwanted], @"unwanted server-only document listed");
+        [engine trashOnServer:unwanted];
+        Check(![[[engine lastFullCheck][@"serverOnly"] valueForKey:@"path"] containsObject:unwanted] && [[engine.receipt ledger:unwanted][@"state"] isEqual:@"trashed"] && ![NSFileManager.defaultManager fileExistsAtPath:Local(@"웹 단독 버릴 것")], @"server-only document sent to the server trash leaves the list without touching the Mac");
+        BOOL trashAgainFailed = NO; @try { [engine trashOnServer:unwanted]; } @catch (NSException *e) { trashAgainFailed = YES; }
+        Check(!trashAgainFailed, @"a document already in the server trash is only dropped from the list");
+        full = [engine fullCheck];
+        Check(![[full[@"serverOnly"] valueForKey:@"path"] containsObject:unwanted], @"trashed server-only document stays out of the next whole check");
         if (withImage) [NSFileManager.defaultManager removeItemAtPath:imagePath error:NULL];
 
         // 24. 받을 예배가 가리키는, 이력 없는 다른 내용: [적용]해도 Mac 파일을 그대로 두고 정리 창으로 보낸다(번호를 붙이거나 덮지 않는다).
@@ -879,8 +890,11 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             Check([batch[@"batch"][@"applied"] isEqual:@1] && [batch[@"batch"][@"skipped"] isEqual:@(batchImages.count ? 1 : 0)] && [batch[@"images"] count] == (batchImages.count ? 1 : 0), [NSString stringWithFormat:@"identical file counted applied, a different existing image skipped: %@", batch[@"batch"]]);
             Check([[engine.receipt document:@"묶음 같음.pro6"][@"version"] isEqual:equal[@"version"]], @"identical mac file linked by the compare");
             Check([NSFileManager.defaultManager fileExistsAtPath:[profile stringByAppendingPathComponent:[NSString stringWithFormat:@"batches/%@.json", batchID]]], @"batch list cached");
+            NSMutableArray *messages = [NSMutableArray array]; engine.progress = ^(NSString *message) { [messages addObject:message]; };
             batch = RowNamed(Sync(), @"일괄 작업 · 시험 묶음");
+            engine.progress = nil;
             Check([batch[@"documents"] count] == 2, @"second compare uses the cached list (304)");
+            Check([[messages componentsJoinedByString:@"\n"] rangeOfString:@"일괄 작업 · 시험 묶음 · 지난 비교와 같음"].location != NSNotFound, [NSString stringWithFormat:@"unchanged batch row reused instead of walking every document again: %@", messages]);
             // 대기 폴더: PP6가 켜져 있는 동안 받아 두기만 하고 Mac 문서 폴더는 그대로. 적용은 받아 둔 파일을 쓰고 지운다.
             NSString *waiting = [profile stringByAppendingPathComponent:@"waiting"];
             engine.presenterRunning = ^BOOL { return YES; };
@@ -892,6 +906,10 @@ int main(int argc, const char *argv[]) { @autoreleasepool {
             engine.presenterRunning = ^BOOL { return NO; };
             result = [engine apply:@[batch]];
             Check([result[@"failed"] count] == 0 && [result[@"applied"] isEqual:@[@"일괄 작업 · 시험 묶음"]] && [result[@"overwritten"] isEqual:@[@"묶음 겹침.pro6"]], [NSString stringWithFormat:@"batch applied: %@", result]);
+            // 다 받은 묶음은 적용과 함께 끝난다: 다음 비교를 기다리지 않고 대기에서 빠지고 결과가 적용 보고에 실린다.
+            for (NSDictionary *item in [engine.receipt pending]) Check(![item[@"kind"] isEqual:@"batch"], @"applied batch leaves the waiting list at apply time");
+            NSArray *queuedAtApply = [NSJSONSerialization JSONObjectWithData:[[engine.receipt value:@"batchReports"] dataUsingEncoding:NSUTF8StringEncoding] ?: [NSData data] options:0 error:NULL];
+            Check(queuedAtApply.count == 1 && [queuedAtApply[0][@"id"] isEqual:batchID] && [queuedAtApply[0][@"applied"] isEqual:@(batchImages.count ? 4 : 3)] && [queuedAtApply[0][@"skipped"] isEqual:@(batchImages.count ? 1 : 0)], [NSString stringWithFormat:@"batch result queued at apply time: %@", queuedAtApply]);
             Check([result[@"fromWaiting"] isEqual:@2], [NSString stringWithFormat:@"apply used the waiting files: %@", result[@"fromWaiting"]]);
             NSUInteger waitingLeft = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:[waiting stringByAppendingPathComponent:@"docs"] error:NULL] count] + [[NSFileManager.defaultManager contentsOfDirectoryAtPath:[waiting stringByAppendingPathComponent:@"images"] error:NULL] count];
             Check(waitingLeft == 0, [NSString stringWithFormat:@"used waiting files removed: %lu left", (unsigned long)waitingLeft]);
