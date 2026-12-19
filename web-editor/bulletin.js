@@ -63,20 +63,6 @@
  function makeGroups(groups,zone){return groups.map(g=>({what:slot({step:'sermon',label:'대지 질문',...val(g.what)}),points:g.points.map(p=>({tpl:slot({step:'sermon',kind:'template',label:'대지 문장',...val(p.template)}),blanks:p.blanks.map((x,k)=>slot({step:'sermon',label:'빈칸 '+(k+1),...val(x),zone})),quotes:p.quotes.map(q=>slot({step:'sermon',kind:'ref',label:'인용구',...val(q)}))}))}));}
  function makeWeekday(list){const day=work.date?new Date(work.date+'T00:00:00'):null;return ['수요예배','금요예배'].map((name,d)=>{const w=list[d]||{series:{},title:{},ref:{}},dt=day?new Date(day.getTime()+(d?5:3)*864e5):null,skip=!!w.minister||!!w.event||!w.title?.value;
   return {day:name,doc:d?'금요예배말씀':'수요예배',date:dt?`${dt.getMonth()+1}/${dt.getDate()}`:'',minister:w.minister||'',event:w.event||'',series:slot({step:'weekday',label:'시리즈명',...val(w.series),skip}),title:slot({step:'weekday',label:'제목',...val(w.title),skip}),ref:slot({step:'weekday',kind:'ref',label:'본문',...val(w.ref),skip})};});}
- const groupSlots=G=>[G.what,...G.points.flatMap(p=>[p.tpl,...p.blanks,...p.quotes])];
- // The user tells which cell is a region when the automatic reading misses it; suggestions are re-derived from that cell.
- function tools(key){const list=[];if(!work)return list;
-  if(work.step==='sermon'){list.push(['설교 노트로',()=>designate('note',key)]);if(work.main.groups.some(g=>g.points.length))list.push(['말씀 요약으로',()=>designate('summary',key)]);}
-  if(work.step==='weekday')list.push(['주중예배 칸으로',()=>designate('weekday',key)]);
-  return list;}
- function designate(kind,key){let said='';const say=t=>said=t;const M=work.main,points=M.groups.flatMap(g=>g.points);
-  const r=BP.region(work.tables,key,kind,kind==='note'?work.summary:kind==='summary'?points.map(p=>get(p.tpl).value):undefined);
-  if(kind==='note'){if(!r.groups.length&&!r.title.value){message('이 칸에서 제목(■)이나 대지(What?·How? 등)를 찾지 못했습니다.');return;}
-   for(const k of ['series','title','ref'])if(r[k].value)Object.assign(get(M[k]),{value:r[k].value,src:r[k].src,sug:true,skip:false});
-   if(r.groups.length){for(const G of M.groups)for(const id of groupSlots(G))delete work.slots[id];M.groups=makeGroups(r.groups,work.summary);}say('설교 노트를 이 칸에서 다시 읽었습니다.');}
-  if(kind==='summary'){work.summary=key;let filled=0;points.forEach((p,i)=>{syncBlanks(p);p.blanks.forEach((id,k)=>{const x=r[i]?.[k],s=get(id);s.zone=key;if(x?.value){Object.assign(s,{value:x.value,src:x.src,sug:true,skip:false});filled++;}});});say(filled?`빈칸 ${filled}개를 이 칸에서 찾았습니다.`:'이 칸에서 빈칸 답을 찾지 못했습니다. 낱말을 눌러 채우세요.');}
-  if(kind==='weekday'){if(!r.length){message('이 칸에 글이 없습니다.');return;}for(const W of work.weekday)for(const id of [W.series,W.title,W.ref])delete work.slots[id];work.weekday=makeWeekday(r);say('주중예배를 이 칸에서 다시 읽었습니다.');}
-  ui.active=null;reviewOps=null;staged=null;previewKey=null;previewGen++;previewing=false;save();render();message(said);}
  function playlists(){return L.libraries().flatMap(l=>l.playlists.map(p=>({key:l.id+'/'+p.id,library:l.id,node:p.id,name:String(p.name).normalize('NFC')})));}
  function pickTargets(){const all=playlists(),names=all.map(p=>p.name);work.targets=[0,1,2].map(i=>all.find(p=>p.name===PL.playlistFor(i,work.date,names))?.key||'');}
  const target=i=>playlists().find(p=>p.key===work.targets[i]);
@@ -102,7 +88,6 @@
  function tree(root,keys){const m=marks(),a=ui.active&&get(ui.active),small=mobile();
   for(const t of work.tables){const full=work.step==='song',compact=full&&!!keys;const cells=t.cells.filter(c=>(full||c.lines.length)&&(!keys||keys.has(`${t.idx}:${c.row}:${c.col}`)));if(!cells.length)continue;const box=el('div','bulletin-table');box.append(el('h4',null,compact?'찬양':role(t)));const layout=full?(compact?songLayout(t,cells,box):tableLayout(t,box)):null;
    for(const c of cells.sort((x,y)=>x.row-y.row||x.col-y.col)){const key=`${t.idx}:${c.row}:${c.col}`,cell=layout?.get(c)||el('div');cell.className='bulletin-cell'+(a?.zone===key?' zone':'');cell.dataset.sourceKey=key;
-    const acts=tools(key);if(acts.length){const bar=el('div','bulletin-cell-tools');for(const [label,fn] of acts){const b=el('button',null,label);b.onclick=()=>{fn();if(small)closeSheet();};bar.append(b);}cell.append(bar);}
     c.lines.forEach((line,li)=>{if(compact&&!Object.values(work.slots).some(s=>s.step==='song'&&s.src.some(r=>r.key===key&&r.line===li)))return;const mk=m.get(key+':'+li)||[],cls=wi=>{let r='';for(const x of mk)if(x.a===null||(wi>=x.a&&wi<=x.b))r=x.c==='act'?'act':(r||'sug');return r;};
      if(small){const open=ui.openLine===key+':'+li,b=el('button','bulletin-mline'+(mk.length?' sug':'')+(mk.some(x=>x.c==='act')?' active':'')+(open?' open':''),line);b.onclick=()=>{ui.openLine=open?null:key+':'+li;sheet();};cell.append(b);
       if(open){const chips=el('div','bulletin-chips'),whole=el('button','whole','줄 전체 넣기');whole.onclick=()=>pickLine(key,li,line);chips.append(whole);BP.words(line).forEach((w,wi)=>{const x=el('button',cls(wi),w);x.onclick=()=>pickWord(key,li,wi,w);chips.append(x);});cell.append(chips);}}
