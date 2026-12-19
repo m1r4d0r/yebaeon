@@ -252,15 +252,15 @@
   function stableUUID(text){let h='';for(let k=0;k<4;k++){let n=(0x811c9dc5^Math.imul(k+1,0x9e3779b9))>>>0;for(const c of text){n^=c.codePointAt(0);n=Math.imul(n,0x01000193)>>>0;}h+=n.toString(16).padStart(8,'0');}h=h.toUpperCase();return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-${'89AB'[parseInt(h[16],16)&3]}${h.slice(17,20)}-${h.slice(20,32)}`;}
   // 가사찬양·악보찬양 문서의 첫 장에 무대 cue가 없으면 그 카테고리의 무대 cue를 첫 장 cues 맨 앞에 넣는다.
   // 첫 장에 무대 cue가 이미 있으면 레이아웃이 달라도 그대로 둔다. 둘째 장부터의 cue는 보지 않는다. 형식은 PP6가 저장한 무대 cue와 같다.
-  // cue UUID는 첫 장 UUID와 레이아웃으로 정해서, 같은 문서를 다시 보내도(응답 유실 뒤 재시도 등) 같은 내용이 된다.
+  // cue UUID는 첫 장 UUID와 레이아웃으로 정해서, 같은 문서를 다시 보내도(응답 유실 뒤 재시도 등) 같은 내용이 된다. 첫 장에 UUID가 없으면 새로 만든다.
   function addStageCue(xml){
     const doc=new DOMParser().parseFromString(xml,'application/xml'),root=doc.documentElement;if(root?.tagName!=='RVPresentationDocument'||doc.querySelector('parsererror'))return xml;
     const layout=STAGE_LAYOUTS[nfc(root.getAttribute('category')||'').trim()],slide=all(root,'RVDisplaySlide')[0];if(!layout||!slide)return xml;
     let cues=Array.from(slide.children).find(c=>c.tagName==='array'&&c.getAttribute('rvXMLIvarName')==='cues');
     if(cues&&Array.from(cues.children).some(c=>c.tagName==='RVStageDisplayCue'))return xml;
     if(!cues){cues=doc.createElement('array');cues.setAttribute('rvXMLIvarName','cues');slide.insertBefore(cues,slide.firstChild);}
-    const cue=doc.createElement('RVStageDisplayCue');
-    for(const [name,value] of [['UUID',stableUUID((slide.getAttribute('UUID')||slide.getAttribute('uuid')||root.getAttribute('uuid')||root.getAttribute('UUID')||'')+'/'+layout.uuid)],['actionType','0'],['delayTime','0.000000'],['displayName','Stage Display'],['enabled','false'],['layoutIndex',layout.index],['layoutName',layout.name],['layoutUUID',layout.uuid],['timeStamp','0.000000']])cue.setAttribute(name,value);
+    const cue=doc.createElement('RVStageDisplayCue'),slideID=slide.getAttribute('UUID')||slide.getAttribute('uuid');
+    for(const [name,value] of [['UUID',slideID?stableUUID(slideID+'/'+layout.uuid):uuid()],['actionType','0'],['delayTime','0.000000'],['displayName','Stage Display'],['enabled','false'],['layoutIndex',layout.index],['layoutName',layout.name],['layoutUUID',layout.uuid],['timeStamp','0.000000']])cue.setAttribute(name,value);
     cues.insertBefore(cue,cues.firstChild);
     return new XMLSerializer().serializeToString(doc);
   }
