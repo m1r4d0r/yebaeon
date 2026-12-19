@@ -191,7 +191,7 @@ const {chromium}=require('playwright');const {createServer}=require('node:http')
   assert.deepEqual(check.youthBoxes,['청년 합성 설교','','(요한복음 3:16)'],'boxes are filled by screen position; no series leaves the series box empty');assert.equal(check.friday,5);assert.deepEqual(check.fridayTitle,['합성 기도2\n\n금요 합성 제목','(누가복음 22:31-32)']);assert.ok(check.fridaySizes[0][1]<check.fridaySizes.at(-1)[1],'made title: the series is smaller than the title');assert.deepEqual(check.fridayLabels.filter(l=>!/NKRV/.test(l)),['금요기도회_PPT','금요 합성 제목','금요 합성 제목'],'the cover stays first; the old image title and trailing slides give way to the made title slide');
   // 주중 말씀 문서: [표지 → 제목 → 말씀 → 제목]. 끝 제목 장은 앞 제목 장과 글자가 같다.
   assert.deepEqual(check.fridayLabels.map(l=>/NKRV/.test(l)?'말씀':l==='금요기도회_PPT'?'표지':'제목').filter((k,i,a)=>k!==a[i-1]),['표지','제목','말씀','제목']);assert.deepEqual(check.fridayEnd,check.fridayTitle,'the closing title slide repeats the opening one');
-  // Changed format: automatic regions are missed, so the user designates them from the full bulletin.
+  // Changed format: automatic regions are missed, so the user picks lines from the full bulletin.
   await page.locator('#bulletinFile').setInputFiles({name:'changed.hwp',mimeType:'application/octet-stream',buffer:syntheticHWP({changed:true})});await page.waitForFunction(()=>YebaeonBulletin.state()?.file==='changed.hwp');
   await page.locator('.bulletin-svc button',{hasText:'2부'}).click();assert.equal(await slot('찬양 1').locator('[id^=bulletin-]').inputValue(),'');
   await page.locator('#bulletinSource .bulletin-source-bar input').check();const cell=text=>page.locator('#bulletinSource .bulletin-cell',{hasText:text});
@@ -200,11 +200,6 @@ const {chromium}=require('playwright');const {createServer}=require('node:http')
   assert.deepEqual(await page.locator('.bulletin-slot input[id^=bulletin-]').evaluateAll(xs=>xs.slice(0,2).map(x=>x.value)),['합성 찬양 A','합성 찬양 B']);
   await page.locator('#bulletinSteps button',{hasText:'기도'}).click();await slot('1부 기도').click();await page.locator('#bulletinSource .bulletin-line',{hasText:'가나다집사 /'}).locator('.pil').click();
   assert.deepEqual(await page.locator('.bulletin-slot input[id^=bulletin-]').evaluateAll(xs=>xs.map(x=>x.value)),['가나다집사','라마바시무집사','사아자형제'],'one prayer line fills all services');
-  await page.locator('#bulletinSteps button',{hasText:'주일말씀'}).click();await cell('질문 합성').locator('.bulletin-cell-tools button',{hasText:'설교 노트로'}).click();
-  assert.equal(await slot('대지 질문').locator('[id^=bulletin-]').inputValue(),'질문 합성 믿음의 원리는?');assert.equal(await slot('빈칸 1').locator('[id^=bulletin-]').inputValue(),'');
-  await cell('하나, 믿음은').locator('.bulletin-cell-tools button',{hasText:'말씀 요약으로'}).click();assert.equal(await slot('빈칸 1').locator('[id^=bulletin-]').inputValue(),'의심');assert.match(await page.locator('#bulletinMessage').textContent(),/빈칸 3개/);
-  await page.locator('#bulletinSteps button',{hasText:'주중말씀'}).click();await cell('파하가전도사').locator('.bulletin-cell-tools button',{hasText:'주중예배 칸으로'}).click();
-  assert.match(await page.locator('.bulletin-group',{hasText:'금요예배'}).textContent(),/금요 합성 제목/);
   await page.locator('#bulletinSource .bulletin-source-bar input').uncheck();
   // Mobile: the work column is primary and the bulletin opens as a sheet; lines expand into word buttons.
   await page.setViewportSize({width:390,height:844});await page.locator('#bulletinSteps button',{hasText:'찬양'}).click();await page.locator('.bulletin-svc button',{hasText:'2부'}).click();
@@ -231,6 +226,6 @@ const {chromium}=require('playwright');const {createServer}=require('node:http')
   await page.evaluate(async()=>{const d=(await YebaeonSearch.query('마무리')).documents.find(x=>x.name==='마무리.pro6');YebaeonPlaylists.appendDocuments([d]);});dismiss=true;await openList('수요예배');assert.equal(patches.length,patched+1,'cancel moves on without saving');
   await page.waitForFunction(()=>/금요예배 · 저장 필요/.test(document.querySelector('#playlistsList').textContent));  assert.deepEqual(await marked(),['금요예배'],'the left playlist waits as 저장 필요');await page.locator('#cloudSave').click();await page.waitForFunction(()=>!YebaeonSave.busy()&&/저장됨|✓/.test(document.querySelector('#saveScope').textContent));
   assert.equal(patches.at(-1),'금요예배');assert.deepEqual(names('금요예배'),['첫화면','금요예배말씀','마무리']);assert.deepEqual(await marked(),[]);
-  console.log('Bulletin browser passed: HWP understanding, region designation after a format change, song candidates without auto replace, word/line picking, review before save, pending-document guard and retry, prayer/sermon/weekday documents edited in place, playlist slots and youth sermon swap, mobile sheet, Dropbox, bounded dialogs at 320/390/768/1440px.');
+  console.log('Bulletin browser passed: HWP understanding, manual picks after a format change, song candidates without auto replace, word/line picking, review before save, pending-document guard and retry, prayer/sermon/weekday documents edited in place, playlist slots and youth sermon swap, mobile sheet, Dropbox, bounded dialogs at 320/390/768/1440px.');
  }catch(e){console.error('UI errors',errors,await page.locator('#bulletinMessage').textContent().catch(()=>''),await page.evaluate(()=>({status:document.querySelector('#status').textContent,pl:document.querySelector('#playlistsMessage').textContent,scope:document.querySelector('#saveScope').textContent,save:document.querySelector('#cloudSave').disabled,lists:[...document.querySelectorAll('#playlistsList button')].map(b=>b.textContent+(b.classList.contains('active')?'*':'')),st:YebaeonPlaylists.state()})).catch(()=>''),e.stack);throw e;}finally{await browser.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -47,18 +47,16 @@
  }
 
  const QUESTION=/^(What|How|Why|Who|When|Where)\?/i;
- const FIXED=/^(예배의 부름|신앙고백|성도의 교제|축복의 선포|합심기도|대표기도|드림의 찬양)/;
- function cellAt(tables,key){const [t,row,col]=key.split(':').map(Number);const c=tables.find(x=>x.idx===t)?.cells.find(x=>x.row===row&&x.col===col);return c?{c,key}:null;}
  // Blank answers come from the summary box: ~다 style sentences after 첫째·둘째·셋째.
  function summaryText(sum){let text='';const map=[];if(sum)sum.c.lines.forEach((line,li)=>{map.push({li,start:text.length,line});text+=line+'\n';});
   return {text,at(start,value){const seg=[...map].reverse().find(s=>s.start<=start);const before=seg.line.slice(0,start-seg.start).split(' ').length-1;return {key:sum.key,line:seg.li,a:before,b:before+value.split(' ').length-1};}};}
- function groups(note,sum,loose=false){const list=[],{text,at}=summaryText(sum);let g=null,p=null,pos=0;
+ function groups(note,sum){const list=[],{text,at}=summaryText(sum);let g=null,p=null,pos=0;
   // 빈칸 없는 주보(특별 설교 등): 노트 칸에 빈칸 대지가 하나도 없으면 `1. 문장` 줄을 그대로 대지 문장으로 본다.
   const plainPoints=!note.c.lines.some(l=>/^\d+\.\s*.*_{2,}/.test(l));
   note.c.lines.forEach((line,li)=>{
    if(QUESTION.test(line)){g={what:item(line,src(note.key,li,line)),points:[]};list.push(g);p=null;return;}
    const pm=line.match(plainPoints?/^(\d+)\.\s*(\S.*)$/:/^(\d+)\.\s*(.*_{2,}.*)$/);
-   if(pm&&!g&&(loose||plainPoints)){const prev=li>0?note.c.lines[li-1]:'',plain=prev&&!/^■/.test(prev)&&!/^\d+\./.test(prev);g={what:plain?item(prev,src(note.key,li-1,prev)):item(),points:[]};list.push(g);}
+   if(pm&&!g&&plainPoints){const prev=li>0?note.c.lines[li-1]:'',plain=prev&&!/^■/.test(prev)&&!/^\d+\./.test(prev);g={what:plain?item(prev,src(note.key,li-1,prev)):item(),points:[]};list.push(g);}
    if(pm&&g){const template=pm[2],r=blanks(template,text,pos,g.points.length);pos=r.pos;p={template:item(template,src(note.key,li,line,template)),blanks:r.fills.map(f=>f?item(f.text,at(f.start,f.text)):item()),quotes:[]};g.points.push(p);return;}
    const qm=line.match(/^([가-힣]{1,4}\s?\d+:[\d,\-~]+)\s/);
    if(qm&&p)p.quotes.push(item(qm[1],src(note.key,li,line,qm[1])));
@@ -66,16 +64,6 @@
  function blanks(template,text,pos,index){if(!text)return {fills:template.split(/_{2,}/).slice(1).map(()=>null),pos};let end,loose=false;
   const k=text.indexOf(ORD[index],pos);if(k>=0){pos=k;loose=true;const next=ORD.map(o=>text.indexOf(o,k+2)).filter(i=>i>0),nl=text.indexOf('\n',k);end=Math.min(...next,nl<0?text.length:nl);}
   return fillBlanks(template,text,pos,end,loose);}
- function songsIn(cell){const list=[];cell.c.lines.forEach((line,li)=>{if(FIXED.test(line)||line.split('/').length===3||/^[가-힣]+\s*\d+\s*:\s*\d/.test(line))return;list.push(item(/^(부름의 찬양|찬양)$/.test(line)?'':line,src(cell.key,li,line)));});return list;}
- // A user-designated region re-derives suggestions from that cell only.
- function region(tables,key,kind,extra){const cell=cellAt(tables,key);if(!cell)return null;
-  if(kind==='songs')return songsIn(cell);
-  if(kind==='weekday')return cell.c.lines.slice(0,2).map((line,li)=>weekdayLine(line,key,li,['수요예배','금요예배'][li]));
-  if(kind==='note'){const r={series:item(),title:item(),ref:item(),groups:groups(cell,extra?cellAt(tables,extra):null,true)};const heads=cell.c.lines.map((line,li)=>({line,li})).filter(o=>/^■/.test(o.line)),refLine=heads.find(o=>/^■\s*[가-힣]+\s*\d+:\d/.test(o.line)),titleLine=heads.find(o=>o!==refLine);
-   if(titleLine){const x=series(titleLine.line.replace(/^■\s*/,''));r.series=item(x.series,x.series?src(key,titleLine.li,titleLine.line,x.series):null);r.title=item(x.title,src(key,titleLine.li,titleLine.line,x.title));}
-   if(refLine){const v=refLine.line.replace(/^■\s*/,'');r.ref=item(v,src(key,refLine.li,refLine.line,v));}return r;}
-  if(kind==='summary'){const {text,at}=summaryText(cell);let pos=0;return extra.map((template,i)=>{const r=blanks(template,text,pos,i);pos=r.pos;return r.fills.map(f=>f?item(f.text,at(f.start,f.text)):item());});}
-  return null;}
  function weekdayLine(line,key,li,day){
   const value=line.trim();
   if(new RegExp(`^[가-힣]{2,4}\\s*(${TITLES})$`).test(value))return {day,minister:value,event:'',series:item(),title:item(),ref:item()};
@@ -137,5 +125,5 @@
   return {tables,paragraphs};}
  function parse(buffer){const {tables,paragraphs}=read(buffer);const dates=[...new Set(paragraphs.flatMap(s=>[...s.matchAll(/\b(20\d{2})\.(\d{2})\.(\d{2})\b/g)].map(m=>m.slice(1).join('-'))))];
   return {date:dates.length===1?dates[0]:'',tables,...understand(tables)};}
- root.YebaeonBulletinParser={parse,read,understand,region,records,tablesFromRecords,reference,splitName,songQuery,fillBlanks,words,clean};
+ root.YebaeonBulletinParser={parse,read,understand,records,tablesFromRecords,reference,splitName,songQuery,fillBlanks,words,clean};
 })(globalThis);

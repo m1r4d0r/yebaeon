@@ -90,13 +90,6 @@ test('a bulletin without blanks or a question line still yields its numbered poi
  const p=P.parse(syntheticHWP({plain:true}));assert.equal(p.sermon.title.value,'합성 특별 설교 제목!');
  assert.deepEqual(plain(p.sermon.groups.map(g=>({what:g.what.value,points:g.points.map(x=>[x.template.value,x.blanks.length,x.quotes.map(q=>q.value)])}))),[{what:'',points:[['합성, 그는 왜 달려갔을까?',0,['창1:1']],['합성 둘째 대지입니다.',0,[]],['합성 셋째 대지인가?',0,['요13:36,37']]]}]);
 });
-test('a designated region re-derives suggestions when the format changed',()=>{
+test('a changed format leaves the automatic reading empty',()=>{
  const p=P.parse(syntheticHWP({changed:true}));assert.equal(p.services.length,0);assert.equal(p.sermon.groups.length,0);assert.equal(p.summary,null);
- const key=(t,row,col)=>`${t}:${row}:${col}`;
- assert.deepEqual(plain(P.region(p.tables,key(2,2,1),'songs').map(x=>x.value)),['합성 찬양 A','합성 찬양 B']);
- const note=P.region(p.tables,key(0,0,0),'note',key(1,0,0));assert.equal(note.title.value,'합성 설교 제목!');assert.equal(note.groups[0].what.value,'질문 합성 믿음의 원리는?');
- assert.deepEqual(plain(note.groups[0].points.map(x=>x.blanks.map(b=>b.value))),[['의심','기도'],['순종']],'blanks follow anchors without ordinal words');
- assert.deepEqual(plain(P.region(p.tables,key(1,0,0),'summary',['믿음은 _______이 아닙니다.']).map(r=>r.map(x=>x.value))),[['의심']]);
- const w=P.region(p.tables,key(2,10,1),'weekday');assert.equal(w[0].minister,'파하가전도사');assert.equal(w[1].title.value,'금요 합성 제목');
- assert.deepEqual(plain(P.region(p.tables,key(2,9,0),'songs')),[],'fixed lines are not songs');
 });
