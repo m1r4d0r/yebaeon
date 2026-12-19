@@ -11,7 +11,7 @@
 - Studio가 문서를 서버에 쓰는 모든 요청(`cloud.js` `api()`의 문서 PUT·POST: 저장, 가사 만들기, 새 문서·복제, PPT·PDF 가져오기, PPT 교체, 충돌 사본, 복원)에서 `PP6.repairXML` 뒤에 `PP6.addStageCue`를 거친다.
 - 규칙: 카테고리 가사찬양 → '찬양'(layoutIndex 0), 악보찬양 → '설교'(layoutIndex 1). 첫 장에 무대 cue(`RVStageDisplayCue`)가 없으면 첫 장 cues 맨 앞에 하나 넣는다(enabled="false", 12-17 일괄 작업과 같은 형식). 첫 장에 무대 cue가 있으면 레이아웃이 달라도 그대로, 둘째 장부터는 보지 않는다. 레이아웃 UUID는 사용자 승인으로 `pp6.js`에 둔다.
 - 안 걸리는 길: 교회 Mac PP6에서 만든 문서(Sync 2 업로드는 서버가 받은 바이트를 그대로 저장해야 함), 집 PC 일괄 도구, Claude 연결 글 고치기. Mac에서 카테고리를 바꾼 문서도 Studio에서 다음에 저장할 때 붙는다.
-- 편집기에 열린 문서의 로컬 XML에는 cue가 없고 서버본에만 있다(repairXML과 같은 방식). 저장할 때마다 첫 장에 cue가 없으니 새 UUID로 다시 넣는다.
+- 편집기에 열린 문서의 로컬 XML에는 cue가 없고 서버본에만 있다(repairXML과 같은 방식). cue UUID는 첫 장 UUID와 레이아웃에서 정해져 다시 저장하거나 재시도해도 같은 내용이 된다(PPT 가져오기 응답 유실 재시도가 같은 경로 충돌로 막히지 않게).
 - 검사: Node 132개 통과. `tests/browser/studio.cjs`에 addStageCue 판정 시험(가사·악보·다른 카테고리·RVClearCue 옆·cues 없음·다른 레이아웃·뒷장만) 추가, jsdom으로 같은 시험 통과.
 
 ## 12-18 Sync 2 정리 창 세 가지 (사용자 요청 "빌드 만들어", 배포 전 보고)

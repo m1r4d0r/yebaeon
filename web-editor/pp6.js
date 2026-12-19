@@ -248,8 +248,11 @@
   function documentXML({width=1920,height=1080,category='',groups=[{name:'기본',slides:''}]}){return `<RVPresentationDocument CCLIArtistCredits="" CCLIAuthor="" CCLICopyrightYear="" CCLIDisplay="false" CCLIPublisher="" CCLISongNumber="" CCLISongTitle="" backgroundColor="" buildNumber="100991749" category="${xmlAttr(category)}" chordChartPath="" docType="0" drawingBackgroundColor="false" height="${height}" lastDateUsed="" notes="" os="2" resourcesDirectory="" selectedArrangementID="" usedCount="0" uuid="${uuid()}" versionNumber="600" width="${width}"><RVTimeline duration="0.000000" loop="false" playBackRate="0.000000" rvXMLIvarName="timeline" selectedMediaTrackIndex="0" timeOffset="0.000000"><array rvXMLIvarName="timeCues"></array><array rvXMLIvarName="mediaTracks"></array></RVTimeline><array rvXMLIvarName="groups">${groups.map(g=>`<RVSlideGrouping color="0.2637968361377716 0.2637968361377716 0.2637968361377716 1" name="${xmlAttr(g.name)}" uuid="${uuid()}"><array rvXMLIvarName="slides">${g.slides}</array></RVSlideGrouping>`).join('')}</array><array rvXMLIvarName="arrangements"></array></RVPresentationDocument>`;}
   // 찬양 문서 첫 장의 무대 화면 cue. 카테고리마다 교회 PP6의 무대 레이아웃 하나를 쓴다.
   const STAGE_LAYOUTS={'가사찬양':{name:'찬양',index:'0',uuid:'2406F411-24B4-4ABB-A28B-303EE51DA0C3'},'악보찬양':{name:'설교',index:'1',uuid:'D13161D7-C2AA-4E65-87AB-0A779C3B9CFE'}};
+  // 같은 글이면 같은 UUID 모양 값을 낸다(FNV-1a 32비트 네 번).
+  function stableUUID(text){let h='';for(let k=0;k<4;k++){let n=(0x811c9dc5^Math.imul(k+1,0x9e3779b9))>>>0;for(const c of text){n^=c.codePointAt(0);n=Math.imul(n,0x01000193)>>>0;}h+=n.toString(16).padStart(8,'0');}h=h.toUpperCase();return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-${'89AB'[parseInt(h[16],16)&3]}${h.slice(17,20)}-${h.slice(20,32)}`;}
   // 가사찬양·악보찬양 문서의 첫 장에 무대 cue가 없으면 그 카테고리의 무대 cue를 첫 장 cues 맨 앞에 넣는다.
   // 첫 장에 무대 cue가 이미 있으면 레이아웃이 달라도 그대로 둔다. 둘째 장부터의 cue는 보지 않는다. 형식은 PP6가 저장한 무대 cue와 같다.
+  // cue UUID는 첫 장 UUID와 레이아웃으로 정해서, 같은 문서를 다시 보내도(응답 유실 뒤 재시도 등) 같은 내용이 된다.
   function addStageCue(xml){
     const doc=new DOMParser().parseFromString(xml,'application/xml'),root=doc.documentElement;if(root?.tagName!=='RVPresentationDocument'||doc.querySelector('parsererror'))return xml;
     const layout=STAGE_LAYOUTS[nfc(root.getAttribute('category')||'').trim()],slide=all(root,'RVDisplaySlide')[0];if(!layout||!slide)return xml;
@@ -257,7 +260,7 @@
     if(cues&&Array.from(cues.children).some(c=>c.tagName==='RVStageDisplayCue'))return xml;
     if(!cues){cues=doc.createElement('array');cues.setAttribute('rvXMLIvarName','cues');slide.insertBefore(cues,slide.firstChild);}
     const cue=doc.createElement('RVStageDisplayCue');
-    for(const [name,value] of [['UUID',uuid()],['actionType','0'],['delayTime','0.000000'],['displayName','Stage Display'],['enabled','false'],['layoutIndex',layout.index],['layoutName',layout.name],['layoutUUID',layout.uuid],['timeStamp','0.000000']])cue.setAttribute(name,value);
+    for(const [name,value] of [['UUID',stableUUID((slide.getAttribute('UUID')||slide.getAttribute('uuid')||root.getAttribute('uuid')||root.getAttribute('UUID')||'')+'/'+layout.uuid)],['actionType','0'],['delayTime','0.000000'],['displayName','Stage Display'],['enabled','false'],['layoutIndex',layout.index],['layoutName',layout.name],['layoutUUID',layout.uuid],['timeStamp','0.000000']])cue.setAttribute(name,value);
     cues.insertBefore(cue,cues.firstChild);
     return new XMLSerializer().serializeToString(doc);
   }
