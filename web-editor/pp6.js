@@ -246,6 +246,24 @@
   function backgroundCueXML({source,name,scale='1',behavior='2'}){return `<RVMediaCue UUID="${uuid()}" actionType="0" alignment="4" behavior="${behavior}" dateAdded="" delayTime="0.000000" displayName="${xmlAttr(name)}" enabled="false" nextCueUUID="" rvXMLIvarName="backgroundMediaCue" tags="" timeStamp="0.000000">${imageElementXML({source,scale,background:true})}</RVMediaCue>`;}
   function slideXML({label='',elements='',background='',backgroundColor='0 0 0 1',drawingBackgroundColor=false}={}){return `<RVDisplaySlide UUID="${uuid()}" backgroundColor="${backgroundColor}" chordChartPath="" drawingBackgroundColor="${drawingBackgroundColor}" enabled="true" highlightColor="0 0 0 0" hotKey="" label="${xmlAttr(label)}" notes="" socialItemCount="0"><array rvXMLIvarName="cues"></array>${background}<array rvXMLIvarName="displayElements">${elements}</array></RVDisplaySlide>`;}
   function documentXML({width=1920,height=1080,category='',groups=[{name:'기본',slides:''}]}){return `<RVPresentationDocument CCLIArtistCredits="" CCLIAuthor="" CCLICopyrightYear="" CCLIDisplay="false" CCLIPublisher="" CCLISongNumber="" CCLISongTitle="" backgroundColor="" buildNumber="100991749" category="${xmlAttr(category)}" chordChartPath="" docType="0" drawingBackgroundColor="false" height="${height}" lastDateUsed="" notes="" os="2" resourcesDirectory="" selectedArrangementID="" usedCount="0" uuid="${uuid()}" versionNumber="600" width="${width}"><RVTimeline duration="0.000000" loop="false" playBackRate="0.000000" rvXMLIvarName="timeline" selectedMediaTrackIndex="0" timeOffset="0.000000"><array rvXMLIvarName="timeCues"></array><array rvXMLIvarName="mediaTracks"></array></RVTimeline><array rvXMLIvarName="groups">${groups.map(g=>`<RVSlideGrouping color="0.2637968361377716 0.2637968361377716 0.2637968361377716 1" name="${xmlAttr(g.name)}" uuid="${uuid()}"><array rvXMLIvarName="slides">${g.slides}</array></RVSlideGrouping>`).join('')}</array><array rvXMLIvarName="arrangements"></array></RVPresentationDocument>`;}
+  // 찬양 문서 첫 장의 무대 화면 cue. 카테고리마다 교회 PP6의 무대 레이아웃 하나를 쓴다.
+  const STAGE_LAYOUTS={'가사찬양':{name:'찬양',index:'0',uuid:'2406F411-24B4-4ABB-A28B-303EE51DA0C3'},'악보찬양':{name:'설교',index:'1',uuid:'D13161D7-C2AA-4E65-87AB-0A779C3B9CFE'}};
+  // 같은 글이면 같은 UUID 모양 값을 낸다(FNV-1a 32비트 네 번).
+  function stableUUID(text){let h='';for(let k=0;k<4;k++){let n=(0x811c9dc5^Math.imul(k+1,0x9e3779b9))>>>0;for(const c of text){n^=c.codePointAt(0);n=Math.imul(n,0x01000193)>>>0;}h+=n.toString(16).padStart(8,'0');}h=h.toUpperCase();return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-${'89AB'[parseInt(h[16],16)&3]}${h.slice(17,20)}-${h.slice(20,32)}`;}
+  // 가사찬양·악보찬양 문서의 첫 장에 무대 cue가 없으면 그 카테고리의 무대 cue를 첫 장 cues 맨 앞에 넣는다.
+  // 첫 장에 무대 cue가 이미 있으면 레이아웃이 달라도 그대로 둔다. 둘째 장부터의 cue는 보지 않는다. 형식은 PP6가 저장한 무대 cue와 같다.
+  // cue UUID는 첫 장 UUID와 레이아웃으로 정해서, 같은 문서를 다시 보내도(응답 유실 뒤 재시도 등) 같은 내용이 된다. 첫 장에 UUID가 없으면 새로 만든다.
+  function addStageCue(xml){
+    const doc=new DOMParser().parseFromString(xml,'application/xml'),root=doc.documentElement;if(root?.tagName!=='RVPresentationDocument'||doc.querySelector('parsererror'))return xml;
+    const layout=STAGE_LAYOUTS[nfc(root.getAttribute('category')||'').trim()],slide=all(root,'RVDisplaySlide')[0];if(!layout||!slide)return xml;
+    let cues=Array.from(slide.children).find(c=>c.tagName==='array'&&c.getAttribute('rvXMLIvarName')==='cues');
+    if(cues&&Array.from(cues.children).some(c=>c.tagName==='RVStageDisplayCue'))return xml;
+    if(!cues){cues=doc.createElement('array');cues.setAttribute('rvXMLIvarName','cues');slide.insertBefore(cues,slide.firstChild);}
+    const cue=doc.createElement('RVStageDisplayCue'),slideID=slide.getAttribute('UUID')||slide.getAttribute('uuid');
+    for(const [name,value] of [['UUID',slideID?stableUUID(slideID+'/'+layout.uuid):uuid()],['actionType','0'],['delayTime','0.000000'],['displayName','Stage Display'],['enabled','false'],['layoutIndex',layout.index],['layoutName',layout.name],['layoutUUID',layout.uuid],['timeStamp','0.000000']])cue.setAttribute(name,value);
+    cues.insertBefore(cue,cues.firstChild);
+    return new XMLSerializer().serializeToString(doc);
+  }
   // 저장 전에 PP6 필수 구조 중 빠진 것만 채운다(이미 있는 값은 바꾸지 않는다). 예전 Studio가 만든 최소 구조 문서를 고친다.
   // 문서·그룹 id는 PP6처럼 소문자 uuid로, 시간표(RVTimeline)·arrangements, 글상자·그림 요소의 기본 속성과 그림자·테두리를 넣는다.
   // 글상자의 source=""가 없으면 PP6가 문서를 열지 못한다(10-05 교회 PP6에서 이것 하나만 바꾼 파일로 확인). 그림의 source(파일 주소)는 채우지 않는다.
@@ -266,6 +284,6 @@
     for(const i of all(root,'RVImageElement')){fill(i,imageModel,['source']);parts(i);}
     return changed?new XMLSerializer().serializeToString(doc):xml;
   }
-  window.PP6={repairXML,documentXML,slideXML,textElementXML,imageElementXML,backgroundCueXML,all,ivar,attr,nfc,basename,uuid,rect,color,parseRTF,textRTF,runsRTF,sliceRuns,replaceRuns,setRuns,formatRange,setRect,textNode,parse,slides,textElements,mediaElements,setText,duplicate,refreshIDs,serialize,templateFormat,templateFormatData};
+  window.PP6={repairXML,addStageCue,documentXML,slideXML,textElementXML,imageElementXML,backgroundCueXML,all,ivar,attr,nfc,basename,uuid,rect,color,parseRTF,textRTF,runsRTF,sliceRuns,replaceRuns,setRuns,formatRange,setRect,textNode,parse,slides,textElements,mediaElements,setText,duplicate,refreshIDs,serialize,templateFormat,templateFormatData};
 })();
 

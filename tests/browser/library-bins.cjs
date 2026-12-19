@@ -116,7 +116,7 @@ const assert=require('node:assert/strict');
   assert.match(await page.locator('#adminPanelState').textContent(),/관리자 확인됨 · .*까지/);
   // 탭과 섹션 틀은 열 때 정해진 순서로 한 번에 생긴다(불러오는 중에도 자리가 그대로).
   assert.deepEqual(await page.locator('#adminPanel .admin-tabs [role=tab]').allTextContents().then(t=>t.map(x=>x.replace(/\d+$/,''))),['질문','휴지통','그림','교회 Mac','설정']);
-  assert.deepEqual(await page.locator('#adminPanel .admin-section h3').allTextContents(),['질문·답변','문서 휴지통','재생목록 휴지통','고아 이미지','그림 휴지통','일괄 작업 묶음','교회 Mac 보관본','카테고리','검색 자료']);
+  assert.deepEqual(await page.locator('#adminPanel .admin-section h3').allTextContents(),['질문·답변','문서 휴지통','재생목록 휴지통','고아 이미지','그림 휴지통','일괄 작업 묶음','교회 Mac 보관본','카테고리','Claude 연결','검색 자료']);
   const tab=async name=>{await page.locator('#adminPanel .admin-tabs [role=tab]',{hasText:name}).click();await page.waitForFunction(()=>!document.querySelector('#adminPanel .admin-pane:not([hidden]) .admin-section.loading'));};
   await tab('휴지통');
   const docTrash=page.locator('#adminPanel .admin-section',{hasText:'문서 휴지통'});await docTrash.locator('.line-row',{hasText:'버릴 문서'}).waitFor();
