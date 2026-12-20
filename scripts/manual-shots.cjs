@@ -4,7 +4,7 @@
 const {chromium}=require('playwright'),{createServer}=require('node:http');
 const {readFile,mkdir,writeFile}=require('node:fs/promises'),{resolve,extname,sep,join}=require('node:path');
 const {deflateRawSync}=require('node:zlib');
-const OUT=resolve('docs/manual/img'),ONLY=new Set(process.argv.slice(2));
+const OUT=resolve('docs/manual/img'),ONLY=new Set(process.argv.slice(2)),want=(...names)=>!ONLY.size||names.some(n=>ONLY.has(n));
 const TYPES={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.woff2':'font/woff2','.bcmap':'application/octet-stream'};
 const NAVY='0.09 0.12 0.26 1',PLUM='0.24 0.13 0.30 1',GREEN='0.07 0.20 0.18 1';
 const SONGS=[
@@ -123,6 +123,8 @@ async function main(){
   // 순서 항목 메뉴
   await page.locator('#playlistItems .order-item',{hasText:'평안의 길'}).first().click({button:'right'});await page.locator('#contextMenu').waitFor();
   await shot('order-menu',null,{clip:await union(['#playlistItems','#contextMenu'],6)});await page.keyboard.press('Escape');
+  // 그림 이름을 주면 그 그림이 없는 구간은 건너뛴다.
+  if(want('slides-drag','editor','reflow','slide-menu','bible','media-drawer','media-all','media-add','template','savebar','bins','admin','bulletin-dropbox','bulletin-song','bulletin-prayer','bulletin-sermon','bulletin-region','bulletin-weekday','bulletin-review','playlists-pending','savebar-bulletin')){
   // 슬라이드 끌기
   const card=n=>page.locator('#slides .slide-card').nth(n).boundingBox();const c0=await card(0),c2=await card(2),c3=await card(3);
   await page.mouse.move(c0.x+40,c0.y+40);await page.mouse.down();await page.mouse.move(c0.x+90,c0.y+70,{steps:4});await page.mouse.move((c2.x+c2.width+c3.x)/2,c2.y+c2.height/2,{steps:10});
@@ -178,15 +180,26 @@ async function main(){
   await page.locator('#studioPlaylistPicker').click();await page.waitForTimeout(400);await shot('playlists-pending','#studioPlaylistsDialog');await page.keyboard.press('Escape');
   await shot('savebar-bulletin',null,{clip:{x:W-460,y:0,width:460,height:46}});
   await page.locator('#cloudSave').click();await page.waitForFunction(()=>!YebaeonSave.busy());
+  }
   // PPT: 지어낸 악보 그림과 배경 사진으로 만든 PPTX
   const pptx=await scorePPTX();
-  await page.locator('#pptOpen').click();await page.locator('#pptFile').setInputFiles({name:'평안의 길 악보.pptx',mimeType:'application/octet-stream',buffer:pptx});await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().deck);
-  await page.locator('#pptCategory').selectOption('악보찬양');await page.locator('#pptPreview').click();await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().outputs.length);
-  await page.locator('#pptReviewed').check();await shot('ppt-score','#pptDialog');
-  await page.locator('input[name=pptTarget][value=replace]').check();await page.locator('#pptCandidates button').first().click();await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().target);await page.locator('#pptPreview').click();await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().outputs.length);await shot('ppt-replace','#pptDialog');
+  const rendered=()=>page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().outputs.length,null,{timeout:60000});
+  // 순서의 [악보 필요] 창 → PPT 가져오기(악보 용도·이름·짝이 미리 채워짐). 순서에 [악보 필요]가 없으면 가져오기 창을 바로 연다.
+  const peace=page.locator('#playlistItems .order-item',{hasText:'평안의 길'}).locator('.order-tag.need');
+  const need=await peace.count()?peace.first():page.locator('#playlistItems .order-tag.need').first();
+  if(await need.count()){await need.click();await page.locator('.songbook-need[open]').waitFor();await shot('ppt-need','.songbook-need');await page.locator('.songbook-need').getByRole('button',{name:'PPT 가져오기'}).click();await page.locator('#pptDialog[open]').waitFor();}
+  else{await page.locator('#pptOpen').click();await page.locator('[data-purpose=score]').click().catch(()=>{});}
+  await page.locator('#pptFile').setInputFiles({name:'평안의 길 악보.pptx',mimeType:'application/octet-stream',buffer:pptx});await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().deck);
+  if(await page.locator('[data-purpose=score]').getAttribute('aria-pressed')!=='true')await page.locator('[data-purpose=score]').click();
+  await rendered();await page.waitForTimeout(600);await shot('ppt-score','#pptDialog');
+  await page.locator('#pptClose').click();await page.locator('#pptOpen').click();
+  await page.locator('#pptFile').setInputFiles({name:'평안의 길 악보.pptx',mimeType:'application/octet-stream',buffer:pptx});await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().deck);
+  await page.locator('#pptTarget input[value=replace]').check();await page.locator('#pptCandidates button').first().click();await page.waitForFunction(()=>!YebaeonPPTImport.state().busy&&YebaeonPPTImport.state().target);await rendered();await page.waitForTimeout(600);await shot('ppt-replace','#pptDialog');
   await page.locator('#pptClose').click();
   // 현황판
+  if(want('status')){
   await page.goto(origin+'/status');await styled();await page.waitForTimeout(1500);await shot('status',null);
+  }
   console.log('오류',errors);
  }finally{await browser.close();await new Promise(r=>server.close(r));await mf.dispose();}
 }

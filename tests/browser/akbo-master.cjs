@@ -57,10 +57,13 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('#pptConversion input:checked').inputValue(),'auto','악보와 배경 분리');
   assert.match(await page.locator('#pptPair').textContent(),/짝 찬양.*합성 새 노래 제목.*풀기/,'[악보 필요]의 가사가 처음부터 짝');
   assert.equal(await page.locator('#pptAkbo').count(),1,'가져오기 창에도 악보 마스터 단추');
+  assert.equal(await page.locator('#pptAppend').isChecked(),false,'짝 자리에 넣으므로 맨 아래에도 추가는 끈 채');
+  const orderBefore=await page.evaluate(()=>YebaeonPlaylists.items().length);
   await page.locator('#pptSave').click();
   await page.waitForFunction(()=>!document.querySelector('#pptDialog').open,null,{timeout:60000});
   await page.waitForFunction(id=>YebaeonSongbook.state().groups.some(g=>g.includes(id))&&!YebaeonPlaylists.state().dirty&&!YebaeonPlaylists.state().busy,lyrics.id,{timeout:20000});
   const made=await page.evaluate(()=>YebaeonPlaylists.items()[0].document);
+  assert.equal(await page.evaluate(()=>YebaeonPlaylists.items().length),orderBefore,'순서 맨 아래에 한 번 더 붙지 않는다');
   assert.equal(made.category,'악보찬양');assert.equal(made.name.replace(/\.pro6$/,''),'합성 새 노래 제목 (악보)');
   assert.deepEqual(await page.evaluate(id=>YebaeonSongbook.state().groups.find(g=>g.includes(id)),lyrics.id),[lyrics.id,made.id]);
   // 2) 악보 마스터의 예배온용 주소: 악보 마스터 쪽이 Studio를 ?from=akbo 로 열고, 준비됐다는 답을 받은 뒤 PPTX를 보낸다
@@ -77,6 +80,8 @@ const assert=require('node:assert/strict');
   assert.equal(await tab.locator('#pptName').inputValue(),'곧장 만든 노래');
   assert.equal(await tab.locator('#pptCategory').inputValue(),'악보찬양');
   assert.equal(await tab.locator('#pptConversion input:checked').inputValue(),'auto');
+  assert.equal(await tab.locator('#pptAppend').isChecked(),false,'악보 마스터가 연 탭도 맨 아래에도 추가는 끈 채');
+  assert.equal(await tab.locator('#pptPair').isVisible(),true,'짝 찬양 줄에서 짝을 고를 수 있다');
   // 입장 전 탭: 받아 두었다가 입장하면 가져오기 창을 연다
   const guest=await browser.newContext({viewport:{width:1280,height:900}});const gp=await guest.newPage();await gp.goto(fakeOrigin+'/opener');
   const [gtab]=await Promise.all([guest.waitForEvent('page'),gp.evaluate(u=>window.openYeb(u),origin+'/?from=akbo&akbo='+encodeURIComponent(fakeOrigin))]);

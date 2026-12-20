@@ -86,12 +86,16 @@
   button.title=h.targets.length===1?stem(h.targets[0].name):`${h.targets.length}개 중 고르기`;
   button.onclick=e=>{e.stopPropagation();if(h.targets.length===1)onPick(h.targets[0]);else window.YebaeonSelection.menu(e,h.targets.map(t=>({label:stem(t.name),action:()=>onPick(t)})));};
   return button;}
- // [악보 필요]: 작업된 악보가 없다는 안내와 PPT 가져오기(악보 용도·악보찬양·이름을 미리 채움), 또는 악보 마스터에서 새로 그리기(akbo-master.js, 받으면 같은 가져오기 창).
+ // [악보 필요]: 작업된 악보가 없다는 안내와 만드는 두 길을 큰 선택지로 둔다. PPT 가져오기(악보 용도·악보찬양·이름·짝을 미리 채움)와
+ // 악보 마스터에서 새로 그리기(akbo-master.js, 새 탭. 받으면 같은 가져오기 창). 아래 줄에 [예외 처리](가사로 씀)와 [닫기].
  function needDialog(name,id){const {el:make}=P(),box=make('dialog',{class:'entry-dialog songbook-need'}),note=make('p',{class:'dialog-message',role:'status'});
-  const go=make('button',{type:'button',class:'primary',onclick:()=>{box.close();window.YebaeonPPTImport?.openFor({name:name+' (악보)',pairWith:{id,name,order:window.YebaeonPlaylists?.selectedPlaylist()?.key||null}});}},'PPT 가져오기');
-  const akbo=make('button',{type:'button',title:'악보 사진·PDF로 악보를 새로 그려 바로 가져옵니다(새 탭)',onclick:()=>{box.close();window.YebaeonAkboMaster?.open({name:name+' (악보)',pairWith:{id,name,order:window.YebaeonPlaylists?.selectedPlaylist()?.key||null}});}},'악보 마스터에서 만들기');
-  const keep=make('button',{type:'button',title:'이 곡은 가사로 씁니다. 악보 표시를 달지 않고, 순서 항목 메뉴에서 해제할 수 있습니다.',onclick:async()=>{keep.disabled=true;try{await setLyricsOnly(id,true);box.close();}catch(error){note.textContent=error.message;keep.disabled=false;}}},'예외 처리');
-  box.append(make('h2',{},name),make('p',{class:'dialog-help'},'영광임하소서에 없는 곡이라 악보찬양을 씁니다.\n아직 악보가 없습니다.'),note,make('div',{class:'dialog-buttons'},make('button',{type:'button',onclick:()=>box.close()},'닫기'),keep,akbo,go));
+  const pairWith=()=>({id,name,order:window.YebaeonPlaylists?.selectedPlaylist()?.key||null});
+  const choice=(label,help,onclick,cls='')=>make('button',{type:'button',class:'need-choice'+(cls?' '+cls:''),onclick},make('strong',{},label),make('span',{},help));
+  const go=choice('PPT 가져오기','PPT 파일이 있을 때',()=>{box.close();window.YebaeonPPTImport?.openFor({name:name+' (악보)',pairWith:pairWith()});},'primary');
+  const akbo=choice('악보 마스터에서 만들기','악보 사진·PDF만 있을 때 · 새 탭',()=>{box.close();window.YebaeonAkboMaster?.open({name:name+' (악보)',pairWith:pairWith()});});
+  const keep=make('button',{type:'button',class:'need-keep',title:'이 곡은 가사로 씁니다. 악보 표시를 달지 않고, 순서 항목 메뉴에서 해제할 수 있습니다.',onclick:async()=>{keep.disabled=true;try{await setLyricsOnly(id,true);box.close();}catch(error){note.textContent=error.message;keep.disabled=false;}}},'예외 처리');
+  box.append(make('h2',{},name),make('p',{class:'dialog-help'},'영광임하소서에 없는 곡이라 악보찬양을 씁니다.\n아직 악보가 없습니다. 어떻게 만들까요?'),make('div',{class:'need-choices'},go,akbo),note,
+   make('div',{class:'need-foot'},make('span',{class:'need-keep-line'},keep,make('span',{},'가사로 쓰는 곡이면')),make('button',{type:'button',class:'need-close',onclick:()=>box.close()},'닫기')));
   box.addEventListener('close',()=>box.remove());document.body.append(box);box.showModal();go.focus();}
  // 순서 항목 메뉴 '짝 고르기…': 목록 밖 찬양 행만.
  function pairItem(item){const d=orderDoc(item);return d&&!songOf(d.id)?{label:'짝 고르기…',action:()=>pairDialog(d)}:null;}

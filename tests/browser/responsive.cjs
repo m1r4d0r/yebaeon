@@ -1,11 +1,11 @@
 const {chromium}=require('playwright');
 const {createServer}=require('node:http');
 const {readFile,mkdir}=require('node:fs/promises');
-const {resolve,extname}=require('node:path');
+const {resolve,extname,sep}=require('node:path');
 const {createHash}=require('node:crypto');
 const assert=require('node:assert/strict');
 (async()=>{
- const root=resolve('web-editor'),server=createServer(async(req,res)=>{try{const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));if(!path.startsWith(root+'/'))throw Error();res.setHeader('Content-Type',({'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml'})[extname(path)]||'application/octet-stream');res.end(await readFile(path));}catch{res.writeHead(404);res.end("not found");}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ const root=resolve('web-editor'),server=createServer(async(req,res)=>{try{const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname.replace(/\/$/,'/index.html'));if(!path.startsWith(root+sep))throw Error();res.setHeader('Content-Type',({'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml'})[extname(path)]||'application/octet-stream');res.end(await readFile(path));}catch{res.writeHead(404);res.end("not found");}});await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const browser=await chromium.launch(process.env.CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.CHROMIUM_EXECUTABLE_PATH,args:['--no-sandbox']}:undefined),context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true}),page=await context.newPage(),errors=[];
  let handleDialog=d=>d.accept();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>handleDialog(d));
  const ids=['11111111-1111-4111-a111-111111111111','22222222-2222-4222-a222-222222222222','33333333-3333-4333-a333-333333333333'];
@@ -174,5 +174,5 @@ const assert=require('node:assert/strict');
  await page.unroute(documentURL);
  assert.equal(JSON.stringify(writes),writesBefore,'restoration performs no server writes');
  assert.deepEqual(errors,[]);console.log('Responsive passed: navigation without requests, explicit search, local click/touch-drag/cancel, draft retention, quick/reflow/layout, phone editor strip/pager/swipe, slide finger drag, multi-selection, CAS failure/retry, six widths, compact all-screen shell and preserved controller DOM.');
- }catch(error){await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/responsive-failure.png'});console.error(await page.evaluate(()=>({page:YebaeonResponsive.page(),active:document.activeElement?.outerHTML.slice(0,300),busy:YebaeonSave.busy()})),errors);throw error;}finally{await browser.close();await new Promise(r=>server.close(r));}
+ }catch(error){await mkdir('artifacts',{recursive:true});await page.screenshot({path:'artifacts/responsive-failure.png'});console.error(await page.evaluate(()=>({url:location.href,page:window.YebaeonResponsive?.page()??'(YebaeonResponsive 없음)',active:document.activeElement?.outerHTML.slice(0,300),busy:window.YebaeonSave?.busy()})).catch(e=>'진단 실패: '+e.message),errors);throw error;}finally{await browser.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

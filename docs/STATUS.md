@@ -2,7 +2,20 @@
 
 이 파일은 세션마다 **덮어써서** 갱신한다. 새 인계 파일을 만들지 않는다. 끝난 일은 [CHANGELOG](CHANGELOG.md), 남은 일은 [BACKLOG](BACKLOG.md)에 둔다.
 
-갱신: 2026-12-20 · 악보 마스터 연동(사용자 요청). 앞선 내용은 아래 12-19 항목.
+갱신: 2026-12-21 · [악보 필요]→PPT 가져오기 '맨 아래에도 추가', [악보 필요] 창 단추 배치, 브라우저 시험 고침(사용자 요청). 앞선 내용은 아래 12-20 항목.
+
+
+
+## 12-21 [악보 필요] 가져오기 고침과 창 배치 (사용자 요청)
+
+- '선택한 재생목록 맨 아래에도 추가'(#pptAppend): songbook.cjs 96행 실패의 원인(확정)은 경쟁 상태. `openDialog()`가 창을 띄우며 켜고, `openFor()`는 `await openDialog()`(중단 복구 저장소 읽기) 뒤에야 껐다. Miniflare 재현에서 창이 열린 직후 켜짐, 1.5초 뒤 꺼짐. 운영에서 끝까지 켜진 채 남지는 않았다(파일을 고르기 전에는 [문서 추가]가 꺼져 있어 맨 아래에 한 번 더 붙은 적은 없다고 본다, 추정).
+  - 고침: `openFor`로 여는 가져오기([악보 필요]·악보 마스터 두 길)는 창을 띄우기 전에 끈 채 정한다(`openDialog({append:false})`). 사용자가 켜면 그대로. 악보 마스터가 연 새 탭(길 2, 짝 없음)도 꺼진 채 연다: 새 탭에서 저절로 골라진 재생목록에 붙지 않게.
+  - 시험: akbo-master.cjs에 두 길 모두 꺼짐, 길 1 저장 뒤 순서 개수가 늘지 않음(짝 자리만 바뀜), 길 2에 '짝 찬양' 줄이 보임을 넣음.
+- [악보 필요] 창: [PPT 가져오기](PPT 파일이 있을 때)·[악보 마스터에서 만들기](악보 사진·PDF만 있을 때 · 새 탭)를 설명 붙은 큰 단추 둘로 세로로 쌓고, 아래 줄에 '가사로 쓰는 곡이면 [예외 처리]'(작은 글자 단추)와 [닫기]. 원인(확정)은 `.entry-dialog` 420px에 줄바꿈 없는 `.dialog-buttons`에 단추 넷. 다른 `.entry-dialog`는 단추 둘뿐이라 그대로. PPT 가져오기 시작 줄은 375px에서 줄바꿈으로 들어맞음.
+  - 시험: songbook.cjs에 창 420px(1440 화면)·375px 화면에서 단추마다 창 안에 있는지, 단추 줄이 가로로 넘치지 않는지, 375px에서 PPT 가져오기 시작 줄도 같은 검사. 스크린샷 `artifacts/songbook-need*.png`·`songbook-ppt-start-375.png`.
+- responsive.cjs 실패: 원인(확정)은 시험 서버가 `path.startsWith(root+'/')`로 경로를 거르는데 Windows에서는 `resolve()`가 `\`를 써서 모든 요청이 404였다(Linux CI에서는 통과). 실패 진단의 `YebaeonResponsive` 오류는 페이지가 "not found"라 생긴 것. `sep`으로 고치고 진단을 `window.YebaeonResponsive?.page()`로 안전하게 바꿈. 같은 문제의 studio-workflow.cjs(CI 밖)도 고침. songbook.cjs·responsive.cjs 모두 studio.yml(PR 때)에 들어 있다.
+- 사용설명서 PPT 쪽: 새 [악보 필요] 창 그림(`ppt-need.png`)과 '순서의 ‘악보 필요’에서' 절, 악보찬양 순서를 지금 창(용도 [악보], 자동 미리보기, [문서 추가])에 맞춤. `ppt-score.png`·`ppt-replace.png` 다시 찍음. `scripts/manual-shots.cjs`는 그림 이름을 주면 그 그림이 없는 구간을 건너뛰고, PPT 구간을 지금 창에 맞춤.
+- 검사(로컬 Windows): Node 132개, 브라우저 studio·library-management·history-restore·library-bins·responsive·songbook·media-lyrics·ppt-import·need-score·akbo-master·score-lab·studio-workflow 통과. bulletin.cjs는 182행(설교 장 수 15≠14)에서 실패하는데 변경 없는 main에서도 같다(Windows 글꼴 폭 차이로 추정, 12-19 Linux CI 통과). PR CI 결과는 아래 배포 줄.
 
 
 
@@ -11,7 +24,7 @@
 - [악보 필요] 창과 PPT 가져오기 시작 줄에 [악보 마스터에서 만들기]: 악보 마스터(akbomaster.com, 별도 저장소 m1r4d0r/akbo-master)를 새 탭으로 열고, 거기서 [예배온 문서로 보내기]를 누르면 만든 PPTX가 이 탭의 PPT 가져오기(악보 용도·악보찬양·짝)로 들어온다. 저장은 [문서 추가]. 규약은 [guides/ppt-import.md](guides/ppt-import.md) ‘악보 마스터에서 만들기’.
 - 악보 마스터의 예배온용 주소(akbomaster.com/yebaeon)에서 바로 만들어도 [예배온 문서로 보내기]: 악보 마스터가 Studio를 `?from=akbo`로 새 탭에 열고, Studio는 입장한 뒤 받은 PPTX를 같은 가져오기 창으로 연다(짝 없음).
 - need-score.cjs·akbo-master.cjs 준비 단계에서 새 재생목록이 선택되기 전에 읽어 가끔 실패하던 것: 선택될 때까지 기다리게 함.
-- 검사: Node 132개, 브라우저 akbo-master(새)·ppt-import·need-score·studio 통과. songbook.cjs(96행 `#pptAppend` 체크 기대)와 responsive.cjs(실패 진단에서 `YebaeonResponsive` 없음)는 이 변경 전 main에서도 같은 곳에서 실패한다(원인 미확인, BACKLOG).
+- 검사: Node 132개, 브라우저 akbo-master(새)·ppt-import·need-score·studio 통과. songbook.cjs(96행 `#pptAppend`)와 responsive.cjs 실패는 12-21에 원인을 찾아 고침.
 
 ## 12-19 찬양 문서 첫 장 무대 cue 자동 넣기 (사용자 요청·제안 승인)
 
