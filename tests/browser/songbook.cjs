@@ -89,9 +89,23 @@ const assert=require('node:assert/strict');
   await rows.nth(3).locator('.order-tag').click();
   await page.locator('.songbook-need[open]').waitFor();
   assert.equal(await page.locator('.songbook-need h2').textContent(),'악보 없는 노래');
+  // 단추가 창 밖으로 잘리지 않는다: 창 420px(넓은 화면)·375px 화면 모두 각 단추가 창 안에 있고 가로로 넘치는 줄이 없다.
+  const fits=sel=>page.locator(sel).evaluate(box=>{const r=box.getBoundingClientRect(),out=[];for(const b of box.querySelectorAll('button')){if(!b.offsetParent)continue;const q=b.getBoundingClientRect();if(q.left<r.left-0.5||q.right>r.right+0.5||q.width<1)out.push((b.textContent||b.title).trim()+' '+Math.round(q.left)+'~'+Math.round(q.right)+' / '+Math.round(r.left)+'~'+Math.round(r.right));}
+   for(const row of box.querySelectorAll('.dialog-buttons,.need-choices,.need-foot,.file-start-actions'))if(row.offsetParent&&row.scrollWidth>row.clientWidth+1)out.push(row.className+' 넘침 '+row.scrollWidth+'>'+row.clientWidth);return out;});
+  assert.equal(Math.round(await page.locator('.songbook-need').evaluate(b=>b.getBoundingClientRect().width)),420);
+  assert.deepEqual(await fits('.songbook-need'),[],'420px 창에서 단추가 잘린다');
+  assert.equal(await page.locator('.songbook-need').getByRole('button',{name:'닫기'}).isVisible(),true);
   await page.screenshot({path:'artifacts/songbook-need.png'});
+  await page.setViewportSize({width:375,height:812});
+  assert.deepEqual(await fits('.songbook-need'),[],'375px 화면에서 단추가 잘린다');
+  await page.locator('.songbook-need').screenshot({path:'artifacts/songbook-need-375.png'});
+  await page.setViewportSize({width:1440,height:960});
   await page.locator('.songbook-need').getByRole('button',{name:'PPT 가져오기'}).click();
   await page.locator('#pptDialog[open]').waitFor();
+  await page.setViewportSize({width:375,height:812});
+  assert.deepEqual(await fits('#pptStart'),[],'375px 화면에서 PPT 가져오기 시작 줄 단추가 잘린다');
+  await page.screenshot({path:'artifacts/songbook-ppt-start-375.png'});
+  await page.setViewportSize({width:1440,height:960});
   assert.equal(await page.locator('#pptName').inputValue(),'악보 없는 노래 (악보)');
   assert.equal(await page.locator('#pptPurpose [data-purpose="score"]').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#pptAppend').isChecked(),false);
   await page.locator('#pptClose').click();
