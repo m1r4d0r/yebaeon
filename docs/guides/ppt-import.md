@@ -20,7 +20,8 @@ Studio 상단 `PPT·PDF 가져오기` 창으로 PPT·PPTX·PDF를 슬라이드 �
 - 시작 줄의 `악보 마스터에서 만들기`와 [악보 필요] 창의 같은 단추(`akbo-master.js`)가 `https://akbomaster.com/?from=yebaeon`을 새 탭으로 연다(이 탭이 opener). [악보 필요]에서 열면 이름 `<곡> (악보)`와 짝이, 가져오기 창에서 열면 그때 미리 채운 이름·짝이 따라간다.
 - 악보 마스터가 `akbo-hello`를 보내면 곡 제목(이름에서 ` (악보)`를 뺀 것)을 `yebaeon-hello`로 알려 준다. 악보 마스터는 이 인사를 받아야만 [예배온 문서로 보내기]를 보이고 광고를 띄우지 않는다.
 - 보내기는 PPTX 바이트(`akbo-pptx`)다. 이 탭이 연 창이 아니거나 주소가 `https://akbomaster.com`이 아니면 무시한다. 받으면 `openFor({name,pairWith,fresh:true})`로 악보 용도를 새로 열고 `read(<제목>.pptx)`로 넣은 뒤 `yebaeon-got`으로 답한다. 저장·복구·짝·순서 바꾸기는 PPT 가져오기와 같다. 서버 요청은 늘지 않는다.
-- 시험: `tests/browser/akbo-master.cjs`(가짜 악보 마스터 창, 다른 창의 같은 메시지는 무시).
+- 악보 마스터의 예배온용 주소(`https://akbomaster.com/yebaeon`)에서 보내면 반대로 악보 마스터가 Studio를 `?from=akbo`로 새 탭에 연다. 그 탭은 주소에서 `from=akbo`를 지우고 opener(악보 마스터 주소)에 `yebaeon-ready`를 보낸다. opener가 보낸 `akbo-pptx`만 받아, 입장돼 있으면 바로, 아니면 입장(`yebaeonsession` authenticated) 뒤에 `openFor({fresh:true})`·`read`로 열고 `yebaeon-got`으로 답한다. 이름은 받은 제목, 짝은 없다.
+- 시험: `tests/browser/akbo-master.cjs`(가짜 악보 마스터 창, 다른 창의 같은 메시지는 무시, 악보 마스터가 연 탭·입장 전 탭).
 
 ## 악보와 배경
 

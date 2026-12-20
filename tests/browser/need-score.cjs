@@ -29,6 +29,7 @@ const assert=require('node:assert/strict');
    const path=(await(await YebaeonCloud.api('/media/paths',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'봄 들판',ext:'png',items:[{sha256:sha}]})})).json()).paths[0].path;
    await YebaeonCloud.api('/favorites',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'media',key:sha,label:path,on:true})});});
   await page.locator('#studioPlaylistPicker').click();await page.locator('#playlistNew').click();await page.locator('#newPlaylistName').fill('시험 예배');await page.locator('#newPlaylistSubmit').click();await page.locator('#newPlaylistDialog').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>!!YebaeonPlaylists.selectedPlaylist()?.editable,null,{timeout:20000});
   await page.evaluate(async d=>{YebaeonPlaylists.appendDocuments([d]);await YebaeonPlaylists.save();const s=YebaeonPlaylists.selectedPlaylist();const [lib,node]=s.key.split('/');await YebaeonPlaylists.openNode(lib,node);},lyrics);
   await page.locator('#playlistItems .order-tag.need').click();await page.locator('.songbook-need').getByRole('button',{name:'PPT 가져오기'}).click();
   await page.locator('#pptDialog[open]').waitFor();
