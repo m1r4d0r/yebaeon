@@ -18,7 +18,7 @@
 - 검사(로컬 Windows): Node 132개, 브라우저 studio·library-management·history-restore·library-bins·responsive·songbook·media-lyrics·ppt-import·need-score·akbo-master·score-lab·studio-workflow 통과. bulletin.cjs는 182행(설교 장 수 15≠14)에서 실패하는데 변경 없는 main에서도 같다(Windows 글꼴 폭 차이로 추정, 12-19 Linux CI 통과).
 - 배포: PR #50 CI(Verify Studio UX run 50687425751, bulletin·responsive·songbook 포함) 통과 → main 5224eb8(스쿼시) → Deploy YebaeOn #167(run 50687960463) 성공. 운영 songbook.js·ppt-import.js·panels.css 새 코드와 설명서 `ppt-need.png` 응답 확인.
 - 악보 PPT가 처음에 '기타'로 잡힘(사용자 질문): 원인(확정)은 용도 자동 판별이 없어서다. 10-09 사용자 지정으로 '파일 자동 분류 없음, 처음에는 기타'로 정함(guides/ppt-import.md). 예로 받은 `…(예수 만물의 주)_Wide (1).PPT`(구형 PPT 6장)는 장마다 투명 PNG 한 장이 화면 91%를 덮고 배경 그림이 따로 있으며, 악보 용도로 바꾸면 6장 모두 악보 분리된다. 
-- PPT 용도 '악보' 미리 고르기(사용자 결정 "미리 골라 줘"): 용도를 아직 누르지 않았으면 PPT를 열 때 보이는 장의 80% 이상에서 악보 후보 그림이 투명하고 장의 40% 이상을 덮으면 '악보'(악보찬양·악보와 배경 분리)를 고르고 용도 단추 아래에 안내 한 줄. 아니면 '기타'. PDF는 짐작하지 않음. 용도를 누르거나 [악보 필요]·악보 마스터로 연 창은 건드리지 않음. 위 예시 PPT는 '악보'로 열리고 6장 모두 악보 분리. 시험: ppt-import.cjs에 투명 악보 PPTX는 악보, 악보 그림만 불투명 사진으로 바꾼 PPTX는 기타.
+- PPT 용도 '악보' 미리 고르기(사용자 결정 "미리 골라 줘"): 용도를 아직 누르지 않았으면 PPT를 열 때 보이는 장의 80% 이상에서 악보 후보 그림이 투명하고 장의 40% 이상을 덮으면 '악보'(악보찬양·악보와 배경 분리)를 고르고 용도 단추 아래에 안내 한 줄. 아니면 '기타'. PDF는 짐작하지 않음. 용도를 누르거나 [악보 필요]·악보 마스터로 연 창은 건드리지 않음. 위 예시 PPT는 '악보'로 열리고 6장 모두 악보 분리. 시험: ppt-import.cjs에 투명 악보 PPTX는 악보, 악보 그림만 불투명 사진으로 바꾼 PPTX는 기타. 배포: PR #51 CI(run 50692504406) 통과 → main ffbb975 → Deploy YebaeOn #168(run 50692895184) 성공, 운영 ppt-import.js 반영 확인.
 
 
 
