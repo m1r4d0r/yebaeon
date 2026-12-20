@@ -72,7 +72,8 @@
 .ppt-category{white-space:nowrap}.ppt-category select{padding:6px;min-width:120px;flex:1}
 #pptLargeImage img{display:block;width:100%;height:auto}
 .import-start{flex:none;padding:10px 16px;border-bottom:1px solid var(--line,#dce2ed);background:#f8fafc;max-height:55dvh;overflow:auto}.import-start .dropbox-picker{margin:10px 0 2px}
-@media(max-width:600px){.import-start{padding:8px 10px}.file-start-add,.file-start-dropbox{padding:6px 10px;font-size:12px}}
+.file-start-akbo{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:6px 12px;border:1px solid #0b817a;border-radius:6px;background:#fff;color:#0b817a;font-size:13px;font-weight:600;cursor:pointer}.file-start-akbo:hover{background:#e6f5f3}
+@media(max-width:600px){.import-start{padding:8px 10px}.file-start-add,.file-start-dropbox,.file-start-akbo{padding:6px 10px;font-size:12px}}
 .ppt-candidates{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.ppt-candidate{padding:7px 12px;border:1px solid var(--line,#dce2ed);border-radius:6px;background:#f6f8fb;font-weight:600}.ppt-candidate[aria-pressed=true]{background:#edf1ff;border-color:#8c9de6;color:var(--blue,#3e55cf)}.ppt-candidate-other{font-weight:400;color:#465269;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pptSearch{margin:4px 0 8px}
 
@@ -110,7 +111,7 @@
 .file-start-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto;max-width:100%}
 .file-start-date{display:inline-flex;align-items:center;flex:none}
 .file-start-date input{font:inherit;font-size:12px;color:#465269;border:1px solid #dce2ed;background:#fff;border-radius:5px;padding:4px 6px;width:132px;min-width:0}
-@media(max-width:600px){.file-start-info{flex-basis:100%}.file-start-actions{flex-wrap:wrap;justify-content:flex-end}.file-start-add,.file-start-dropbox{white-space:nowrap}}
+@media(max-width:600px){.file-start-info{flex-basis:100%}.file-start-actions{flex-wrap:wrap;justify-content:flex-end}.file-start-add,.file-start-dropbox,.file-start-akbo{white-space:nowrap}}
 
 .ppt-steps{display:flex;gap:20px;padding:0 18px;border-bottom:1px solid var(--line,#dce2ed);flex:none;background:#fff}
 .ppt-steps button{border:0;border-radius:0;background:none;padding:10px 6px;color:#657185;border-bottom:2px solid transparent}

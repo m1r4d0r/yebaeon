@@ -2,9 +2,14 @@
 
 이 파일은 세션마다 **덮어써서** 갱신한다. 새 인계 파일을 만들지 않는다. 끝난 일은 [CHANGELOG](CHANGELOG.md), 남은 일은 [BACKLOG](BACKLOG.md)에 둔다.
 
-갱신: 2026-12-19 · Studio 저장 때 찬양 문서 첫 장 무대 cue 자동 넣기(사용자 승인 "이대로 만들기"). 앞선 내용은 아래 12-18 항목.
+갱신: 2026-12-20 · 악보 마스터 연동(사용자 요청). 앞선 내용은 아래 12-19 항목.
 
 
+
+## 12-20 악보 마스터 연동 (사용자 요청)
+
+- [악보 필요] 창과 PPT 가져오기 시작 줄에 [악보 마스터에서 만들기]: 악보 마스터(akbomaster.com, 별도 저장소 m1r4d0r/akbo-master)를 새 탭으로 열고, 거기서 [예배온 문서로 보내기]를 누르면 만든 PPTX가 이 탭의 PPT 가져오기(악보 용도·악보찬양·짝)로 들어온다. 저장은 [문서 추가]. 규약은 [guides/ppt-import.md](guides/ppt-import.md) ‘악보 마스터에서 만들기’.
+- 검사: Node 132개, 브라우저 akbo-master(새)·ppt-import·need-score·studio 통과. songbook.cjs(96행 `#pptAppend` 체크 기대)와 responsive.cjs(실패 진단에서 `YebaeonResponsive` 없음)는 이 변경 전 main에서도 같은 곳에서 실패한다(원인 미확인, BACKLOG).
 
 ## 12-19 찬양 문서 첫 장 무대 cue 자동 넣기 (사용자 요청·제안 승인)
 
