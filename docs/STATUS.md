@@ -15,7 +15,9 @@
   - 시험: songbook.cjs에 창 420px(1440 화면)·375px 화면에서 단추마다 창 안에 있는지, 단추 줄이 가로로 넘치지 않는지, 375px에서 PPT 가져오기 시작 줄도 같은 검사. 스크린샷 `artifacts/songbook-need*.png`·`songbook-ppt-start-375.png`.
 - responsive.cjs 실패: 원인(확정)은 시험 서버가 `path.startsWith(root+'/')`로 경로를 거르는데 Windows에서는 `resolve()`가 `\`를 써서 모든 요청이 404였다(Linux CI에서는 통과). 실패 진단의 `YebaeonResponsive` 오류는 페이지가 "not found"라 생긴 것. `sep`으로 고치고 진단을 `window.YebaeonResponsive?.page()`로 안전하게 바꿈. 같은 문제의 studio-workflow.cjs(CI 밖)도 고침. songbook.cjs·responsive.cjs 모두 studio.yml(PR 때)에 들어 있다.
 - 사용설명서 PPT 쪽: 새 [악보 필요] 창 그림(`ppt-need.png`)과 '순서의 ‘악보 필요’에서' 절, 악보찬양 순서를 지금 창(용도 [악보], 자동 미리보기, [문서 추가])에 맞춤. `ppt-score.png`·`ppt-replace.png` 다시 찍음. `scripts/manual-shots.cjs`는 그림 이름을 주면 그 그림이 없는 구간을 건너뛰고, PPT 구간을 지금 창에 맞춤.
-- 검사(로컬 Windows): Node 132개, 브라우저 studio·library-management·history-restore·library-bins·responsive·songbook·media-lyrics·ppt-import·need-score·akbo-master·score-lab·studio-workflow 통과. bulletin.cjs는 182행(설교 장 수 15≠14)에서 실패하는데 변경 없는 main에서도 같다(Windows 글꼴 폭 차이로 추정, 12-19 Linux CI 통과). PR CI 결과는 아래 배포 줄.
+- 검사(로컬 Windows): Node 132개, 브라우저 studio·library-management·history-restore·library-bins·responsive·songbook·media-lyrics·ppt-import·need-score·akbo-master·score-lab·studio-workflow 통과. bulletin.cjs는 182행(설교 장 수 15≠14)에서 실패하는데 변경 없는 main에서도 같다(Windows 글꼴 폭 차이로 추정, 12-19 Linux CI 통과).
+- 배포: PR #50 CI(Verify Studio UX run 50687425751, bulletin·responsive·songbook 포함) 통과 → main 5224eb8(스쿼시) → Deploy YebaeOn #167(run 50687960463) 성공. 운영 songbook.js·ppt-import.js·panels.css 새 코드와 설명서 `ppt-need.png` 응답 확인.
+- 악보 PPT가 처음에 '기타'로 잡힘(사용자 질문): 원인(확정)은 용도 자동 판별이 없어서다. 10-09 사용자 지정으로 '파일 자동 분류 없음, 처음에는 기타'로 정함(guides/ppt-import.md). 예로 받은 `…(예수 만물의 주)_Wide (1).PPT`(구형 PPT 6장)는 장마다 투명 PNG 한 장이 화면 91%를 덮고 배경 그림이 따로 있으며, 악보 용도로 바꾸면 6장 모두 악보 분리된다. 내용으로 '악보'를 미리 고르는 안은 BACKLOG(사용자 결정).
 
 
 
