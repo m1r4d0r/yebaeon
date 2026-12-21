@@ -2,9 +2,15 @@
 
 이 파일은 세션마다 **덮어써서** 갱신한다. 새 인계 파일을 만들지 않는다. 끝난 일은 [CHANGELOG](CHANGELOG.md), 남은 일은 [BACKLOG](BACKLOG.md)에 둔다.
 
-갱신: 2026-12-21 · [악보 필요]→PPT 가져오기 '맨 아래에도 추가', [악보 필요] 창 단추 배치, 브라우저 시험 고침, PPT 용도 '악보' 미리 고르기(사용자 요청). 앞선 내용은 아래 12-20 항목.
+갱신: 2026-12-21 · BACKLOG에 남은 시험 실패 정리(bulletin.cjs Windows, manual-shots 앞 구간, 흔들리던 studio-workflow·library-bins 확인), 사용설명서 그림 전체 다시 찍음(사용자 요청). 그 앞은 아래 12-21 [악보 필요] 항목.
 
 
+
+## 12-21 남은 시험 실패 정리 (사용자 요청)
+
+- bulletin.cjs 182행(설교 장 수 15≠14)이 Windows에서만 실패: 원인(확정)은 시험이 글꼴 목록을 비워(`fonts:[]`) 말씀 장 나누기 폭을 대체 글꼴로 잰 것. 대체 글꼴이 Windows는 맑은 고딕, Linux는 다른 기본 글꼴이라 어절 줄바꿈이 달랐다. 조치: 시험이 `church-resources`의 나눔고딕(NanumGothicOTF·Bold, 새 문서 기본 글꼴) 목록과 파일을 내어 주어 운영처럼 서버 글꼴로 잰다. 재검증: Windows 로컬 통과(14장), Linux는 이번 PR CI.
+- `scripts/manual-shots.cjs`: 성경 서랍에서 없어진 `#resourceClose` 대신 [성경] 단추로 닫고, 주보 찬양에서 이미 든 곡 칸이 '이미 들어 있음 · 펼치기'로 접혀 '찬양 1'을 못 찾던 것을 [펼치기]부터 누르게 고침. 처음부터 끝까지 돌려 설명서 그림 19장을 지금 화면으로 다시 찍음(성경·미디어 서랍, 템플릿, 휴지통, 주보 드롭박스·찬양 등). 성경·미디어 그림 설명 글 두 곳을 서랍에 맞춤.
+- studio-workflow.cjs 41행·library-bins.cjs 111행 간헐 실패 항목: 이미 고쳐져 있었다(확정). studio-workflow는 11-27 서랍이 다 접힐 때까지 기다림(36a6374), library-bins는 10-22 관리 창 탭이 로딩 끝까지 기다림(4ebe8b7) 뒤 CI 60회에 library-bins 실패 없음. 로컬 각 3회 연속 통과. BACKLOG에서 뺌. studio-workflow.cjs는 CI(studio.yml)에 없다.
 
 ## 12-21 [악보 필요] 가져오기 고침과 창 배치 (사용자 요청)
 
