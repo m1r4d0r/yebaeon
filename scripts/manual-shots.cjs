@@ -141,7 +141,7 @@ async function main(){
   await shot('slide-menu',null,{clip:await union(['#slides .slide-card >> nth=0','#contextMenu'],8)});await page.keyboard.press('Escape');
   // 성경
   await page.locator('#resourceOpen').click();await page.locator('#bibleQuery').fill('요 3 16-17');await page.waitForFunction(()=>!document.querySelector('#bibleAdd').disabled);
-  await shot('bible',null);await page.locator('#resourceClose').click();
+  await shot('bible',null);await page.locator('#resourceOpen').click();// 말씀 단추가 서랍을 여닫는다
   // 미디어
   await page.locator('#mediaOpen').click();await page.waitForTimeout(1200);await shot('media-drawer',null);
   const all=page.locator('#mediaDrawer button',{hasText:'모두 보기'});if(await all.count()){await all.first().click();await page.waitForTimeout(1000);await shot('media-all','dialog[open]');await page.keyboard.press('Escape');}
@@ -167,7 +167,10 @@ async function main(){
   await shot('bulletin-dropbox','#bulletinDialog');
   await page.locator('#bulletinStart .dropbox-row',{hasText:'1011 주보.hwp'}).locator('button').click();await page.waitForFunction(()=>YebaeonBulletin.state()?.date);
   const slot=label=>page.locator('.bulletin-slot').filter({has:page.locator('label',{hasText:label})}).first();
-  await page.locator('.bulletin-svc button',{hasText:'2부'}).click();await slot('찬양 1').click();await page.locator('.bulletin-cands .cand').first().waitFor();await shot('bulletin-song','#bulletinDialog');
+  await page.locator('.bulletin-svc button',{hasText:'2부'}).click();
+  // 재생목록에 이미 든 곡 칸은 '이미 들어 있음 · 펼치기'로 접혀 있다. 펼쳐야 칸을 고를 수 있다.
+  const placed=page.locator('.bulletin-placed button',{hasText:'펼치기'});if(await placed.count())await placed.first().click();
+  await slot('찬양 1').click();await page.locator('.bulletin-cands .cand').first().waitFor();await shot('bulletin-song','#bulletinDialog');
   await page.locator('.bulletin-cands .cand').first().click();await slot('찬양 2').click();await page.locator('.bulletin-cands .cand').first().waitFor();await page.locator('.bulletin-cands .cand').first().click();
   await page.locator('#bulletinSteps button',{hasText:'기도'}).click();await shot('bulletin-prayer','#bulletinDialog');
   await page.locator('#bulletinSteps button',{hasText:'주일말씀'}).click();await shot('bulletin-sermon','#bulletinDialog');
